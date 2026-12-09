@@ -73,5 +73,10 @@ def safely_load_state_dict(
             obj = obj["state_dict"]
         elif "model" in obj and isinstance(obj["model"], dict):
             obj = obj["model"]
+    if isinstance(obj, dict) and any(k.startswith("decoder.blocks.4.attention2.") for k in obj.keys()):
+        if hasattr(model, "decoder") and hasattr(model.decoder, "blocks") and isinstance(model.decoder.blocks[-1].attention2, nn.Identity):
+            from segmentation_models_pytorch.base import modules as smp_md
+            model.decoder.blocks[-1].attention1 = smp_md.Attention("scse", in_channels=64).to(next(model.parameters()).device)
+            model.decoder.blocks[-1].attention2 = smp_md.Attention("scse", in_channels=48).to(next(model.parameters()).device)
     model.load_state_dict(obj, strict=strict)
     return model

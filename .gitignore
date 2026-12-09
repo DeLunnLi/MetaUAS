@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+*.log
+*.pid
+checkpoints/*.pth
+checkpoints/*.ckpt
+checkpoints/*.pt
+checkpoints/*/
+!checkpoints/.gitkeep
+runs/
+temp/
+*.egg-info/
+.idea/
+.vscode/

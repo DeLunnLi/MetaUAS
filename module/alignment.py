@@ -1,8 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-Cross-image alignment (MetaUAS / gaobb/MetaUAS structure).
-Fixes: list-prompt branch typo from upstream; hard-alignment uses softmax map.
+Cross-image alignment (strictly matching official gaobb/MetaUAS structure).
 """
 
 from __future__ import annotations
@@ -13,7 +12,12 @@ from einops import rearrange
 
 
 class AlignmentLayer(nn.Module):
-    def __init__(self, input_channels: int = 2048, hidden_channels: int = 256, alignment_type: str = "sa"):
+    def __init__(
+        self,
+        input_channels: int = 2048,
+        hidden_channels: int = 256,
+        alignment_type: str = "sa",
+    ):
         super().__init__()
         self.alignment_type = alignment_type
         if alignment_type != "na":
@@ -54,7 +58,11 @@ class AlignmentModule(nn.Module):
     ):
         super().__init__()
         self.fusion_policy = fusion_policy
-        self.alignment_layer = AlignmentLayer(input_channels, hidden_channels, alignment_type=alignment_type)
+        self.alignment_layer = AlignmentLayer(
+            input_channels,
+            hidden_channels,
+            alignment_type=alignment_type,
+        )
 
     def forward(self, query_features: torch.Tensor, prompt_features) -> torch.Tensor:
         if isinstance(prompt_features, list):

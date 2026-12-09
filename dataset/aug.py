@@ -1,35 +1,101 @@
 from __future__ import annotations
 
-import imgaug.augmenters as iaa
+import inspect
+import random
+
+import cv2
 import kornia as K
 import numpy as np
+from PIL import Image, ImageEnhance, ImageOps
 import torch
 
 
-# DTD texture augmenters for local-region change
+def _dtd_gamma_contrast(img_u8: np.ndarray) -> np.ndarray:
+    out = img_u8.astype(np.float32) / 255.0
+    for ch in range(out.shape[2]):
+        gamma = random.uniform(0.5, 2.0)
+        out[..., ch] = np.power(np.clip(out[..., ch], 0.0, 1.0), gamma)
+    return np.clip(out * 255.0, 0, 255).astype(np.uint8)
+
+
+def _dtd_mul_add_brightness(img_u8: np.ndarray) -> np.ndarray:
+    mul = random.uniform(0.8, 1.2)
+    add = random.uniform(-30.0, 30.0)
+    return np.clip(img_u8.astype(np.float32) * mul + add, 0, 255).astype(np.uint8)
+
+
+def _dtd_sharpness(img_u8: np.ndarray) -> np.ndarray:
+    pil = Image.fromarray(img_u8)
+    return np.asarray(ImageEnhance.Sharpness(pil).enhance(random.uniform(0.5, 2.0)), dtype=np.uint8)
+
+
+def _dtd_hue_sat(img_u8: np.ndarray) -> np.ndarray:
+    hsv = cv2.cvtColor(img_u8, cv2.COLOR_RGB2HSV).astype(np.int16)
+    hsv[..., 0] = (hsv[..., 0] + random.randint(-25, 25)) % 180
+    hsv[..., 1] = np.clip(hsv[..., 1] + random.randint(-50, 50), 0, 255)
+    return cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+
+
+def _dtd_solarize(img_u8: np.ndarray) -> np.ndarray:
+    if random.random() >= 0.5:
+        return img_u8
+    thr = random.randint(32, 128)
+    return np.asarray(ImageOps.solarize(Image.fromarray(img_u8), threshold=thr), dtype=np.uint8)
+
+
+def _dtd_posterize(img_u8: np.ndarray) -> np.ndarray:
+    bits = random.randint(3, 7)
+    return np.asarray(ImageOps.posterize(Image.fromarray(img_u8), bits=bits), dtype=np.uint8)
+
+
+def _dtd_invert(img_u8: np.ndarray) -> np.ndarray:
+    return (255 - img_u8).astype(np.uint8)
+
+
+def _dtd_autocontrast(img_u8: np.ndarray) -> np.ndarray:
+    return np.asarray(ImageOps.autocontrast(Image.fromarray(img_u8)), dtype=np.uint8)
+
+
+def _dtd_equalize(img_u8: np.ndarray) -> np.ndarray:
+    return np.asarray(ImageOps.equalize(Image.fromarray(img_u8)), dtype=np.uint8)
+
+
+def _dtd_rotate(img_u8: np.ndarray) -> np.ndarray:
+    h, w = img_u8.shape[:2]
+    angle = random.uniform(-45.0, 45.0)
+    mat = cv2.getRotationMatrix2D((w * 0.5, h * 0.5), angle, 1.0)
+    return cv2.warpAffine(img_u8, mat, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+
+
 augmenters_dtd = [
-    iaa.GammaContrast((0.5, 2.0), per_channel=True),
-    iaa.MultiplyAndAddToBrightness(mul=(0.8, 1.2), add=(-30, 30)),
-    iaa.pillike.EnhanceSharpness(),
-    iaa.AddToHueAndSaturation((-50, 50), per_channel=True),
-    iaa.Solarize(0.5, threshold=(32, 128)),
-    iaa.Posterize(),
-    iaa.Invert(),
-    iaa.pillike.Autocontrast(),
-    iaa.pillike.Equalize(),
-    iaa.Affine(rotate=(-45, 45)),
+    _dtd_gamma_contrast,
+    _dtd_mul_add_brightness,
+    _dtd_sharpness,
+    _dtd_hue_sat,
+    _dtd_solarize,
+    _dtd_posterize,
+    _dtd_invert,
+    _dtd_autocontrast,
+    _dtd_equalize,
+    _dtd_rotate,
 ]
+
+
+class _SequentialDTDAug:
+    def __init__(self, fns):
+        self.fns = fns
+
+    def __call__(self, *, image: np.ndarray) -> np.ndarray:
+        out = image
+        for fn in self.fns:
+            out = fn(out)
+        return out
 
 
 def rand_augmenter():
     """RandAugment: randomly select 3 augmenters for DTD-based image synthesis."""
     aug_ind = np.random.choice(np.arange(len(augmenters_dtd)), 3, replace=False)
-    aug = iaa.Sequential([
-        augmenters_dtd[aug_ind[0]],
-        augmenters_dtd[aug_ind[1]],
-        augmenters_dtd[aug_ind[2]],
-    ])
-    return aug
+    return _SequentialDTDAug([augmenters_dtd[int(i)] for i in aug_ind])
 
 
 class UnifiedPipeline:
@@ -59,6 +125,9 @@ class UnifiedPipeline:
         affine_translate: tuple[float, float] = (0.1, 0.1),
         affine_scale: tuple[float, float, float, float] = (0.9, 1.1, 0.9, 1.1),
         affine_p: float = 1.0,
+        affine_padding_mode: str = "border",
+        large_rot_p: float = 0.0,
+        large_rot_degrees: float = 180.0,
         color_jitter: tuple[float, float, float, float] = (0.08, 0.08, 0.08, 0.05),
         color_jitter_p: float = 1.0,
     ):
@@ -77,8 +146,12 @@ class UnifiedPipeline:
         self.crop_ratio = (float(crop_ratio[0]), float(crop_ratio[1]))
         self.hflip_p = float(hflip_p)
         self.vflip_p = float(vflip_p)
+        self.large_rot_p = float(large_rot_p)
 
-        self.aff = K.augmentation.RandomAffine(
+        self._aff_returns_transform = (
+            "return_transform" in inspect.signature(K.augmentation.RandomAffine.__init__).parameters
+        )
+        aff_kwargs = dict(
             degrees=float(affine_degrees),
             translate=(float(affine_translate[0]), float(affine_translate[1])),
             scale=(
@@ -87,11 +160,19 @@ class UnifiedPipeline:
                 float(affine_scale[2]),
                 float(affine_scale[3]),
             ),
-            padding_mode="border",
+            padding_mode=str(affine_padding_mode),
             p=float(affine_p),
-            return_transform=True,
             keepdim=True,
         )
+        if self._aff_returns_transform:
+            aff_kwargs["return_transform"] = True
+        self.aff = K.augmentation.RandomAffine(**aff_kwargs)
+
+        self.aff_large_rot = None
+        if self.large_rot_p > 0.0:
+            lrot_kwargs = dict(aff_kwargs)
+            lrot_kwargs["degrees"] = float(large_rot_degrees)
+            self.aff_large_rot = K.augmentation.RandomAffine(**lrot_kwargs)
 
         # Color jitter (independent per view; no grayscale/blur)
         b, c, s, h = color_jitter
@@ -210,10 +291,25 @@ class UnifiedPipeline:
             t1_pre = t @ t1_pre
             t2_pre = t @ t2_pre
 
-        # Independent Affine
+        # Independent Affine (compatible with Kornia 0.6.x and >=0.7)
         image_shape_as_hw = image1.shape[-2:]
-        image1, transform1 = self.aff(image1)
-        image2, transform2 = self.aff(image2)
+        aff_op = (
+            self.aff_large_rot
+            if (self.aff_large_rot is not None and random.random() < self.large_rot_p)
+            else self.aff
+        )
+        if self._aff_returns_transform:
+            image1, transform1 = aff_op(image1)
+            image2, transform2 = aff_op(image2)
+        else:
+            image1 = aff_op(image1)
+            transform1 = aff_op.transform_matrix
+            if transform1 is None:
+                transform1 = torch.eye(3, device=image1.device, dtype=image1.dtype).unsqueeze(0)
+            image2 = aff_op(image2)
+            transform2 = aff_op.transform_matrix
+            if transform2 is None:
+                transform2 = torch.eye(3, device=image2.device, dtype=image2.dtype).unsqueeze(0)
 
         # CYWS strict alignment: back-project both masks to original coords, intersect, then re-warp
         t1 = transform1 @ t1_pre

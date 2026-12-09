@@ -24,8 +24,8 @@ class MvtecDataset(Dataset):
         self.test_img_paths, self.test_label_paths, self.test_mask_paths = self.load_test_dataset()
 
         self.transform_image = T.Compose([
-            T.Resize((256,256), Image.LANCZOS),
-            T.CenterCrop(256),
+            T.Resize(resize_shape, Image.LANCZOS),
+            T.CenterCrop(resize_shape[0]),
             T.ToTensor()])
 
     def __len__(self):
@@ -36,12 +36,7 @@ class MvtecDataset(Dataset):
 
     def __getitem__(self, idx):
         test_img_path, test_label = self.test_img_paths[idx], self.test_label_paths[idx]
-        class_name = self.CLASS_NAME
-        image = Image.open(test_img_path)
-        if class_name in ['zipper', 'screw', 'grid']:
-            image = np.expand_dims(np.array(image), axis=2)
-            image = np.concatenate([image, image, image], axis=2)
-            image = Image.fromarray(image.astype('uint8')).convert('RGB')
+        image = Image.open(test_img_path).convert('RGB')
         image = self.transform_image(image)
 
         mask_path = self.test_mask_paths[idx]
@@ -58,16 +53,11 @@ class MvtecDataset(Dataset):
                 [
                     os.path.join(normal_image_path, f)
                     for f in os.listdir(normal_image_path)
-                    if f.endswith(".png")
+                    if f.lower().endswith((".png", ".jpg", ".jpeg"))
                 ]
             )
             random_image_path = random.choice(train_img_list)
-        class_name = self.CLASS_NAME
-        image = Image.open(random_image_path)
-        if class_name in ['zipper', 'screw', 'grid']:
-            image = np.expand_dims(np.array(image), axis=2)
-            image = np.concatenate([image, image, image], axis=2)
-            image = Image.fromarray(image.astype('uint8')).convert('RGB')
+        image = Image.open(random_image_path).convert('RGB')
         image = self.transform_image(image)
         return image
 
@@ -85,7 +75,7 @@ class MvtecDataset(Dataset):
                 continue
             test_img_list = sorted([os.path.join(test_img_dir, f)
                                      for f in os.listdir(test_img_dir)
-                                     if f.endswith('.png')])
+                                     if f.lower().endswith(('.png', '.jpg', '.jpeg'))])
             test_img_paths.extend(test_img_list)
 
             if test_img_type == 'good':
@@ -94,9 +84,10 @@ class MvtecDataset(Dataset):
             else:
                 test_labels.extend([1] * len(test_img_list))
                 test_mask_dir = os.path.join(test_mask_folder, test_img_type)
-                img_fname_list = [os.path.splitext(os.path.basename(f))[0] for f in test_img_list]
-                test_mask_list_one_type = [os.path.join(test_mask_dir, img_fname + '_mask.png')
-                                 for img_fname in img_fname_list]
-                test_mask_paths.extend(test_mask_list_one_type)
+                for img_path in test_img_list:
+                    stem = os.path.splitext(os.path.basename(img_path))[0]
+                    cand1 = os.path.join(test_mask_dir, stem + '_mask.png')
+                    cand2 = os.path.join(test_mask_dir, stem + '.png')
+                    test_mask_paths.append(cand1 if os.path.isfile(cand1) else cand2)
 
         return test_img_paths, test_labels, test_mask_paths

@@ -34,6 +34,13 @@ CLASS_NAMES = [
 ]
 
 
+def _eval_collate_fn(batch):
+    images = torch.stack([b[0] for b in batch], dim=0)
+    labels = torch.tensor([b[1] for b in batch], dtype=torch.long)
+    mask_paths = [b[2] for b in batch]
+    return images, labels, mask_paths
+
+
 def evaluate_mvtec(
     model: torch.nn.Module,
     device: torch.device,
@@ -43,6 +50,7 @@ def evaluate_mvtec(
     seed: Optional[int] = None,
     oneprompt_json: Optional[str] = None,
     prompt_image_root: Optional[str] = None,
+    target_size: int = 256,
 ) -> Tuple[List[float], float]:
     """Per-class AUROC on MVTec AD. Returns (auc_per_class, mean_auc).
 
@@ -66,13 +74,15 @@ def evaluate_mvtec(
 
     for class_name in CLASS_NAMES:
         if class_name in oneprompt_map:
-            prompt_path = str(prompt_root / oneprompt_map[class_name])
-            ds = MvtecDataset(path, class_name, normal_image_override=prompt_path)
+            entry = oneprompt_map[class_name]
+            rel_path = entry["filename"] if isinstance(entry, dict) else entry
+            prompt_path = str(prompt_root / rel_path)
+            ds = MvtecDataset(path, class_name, resize_shape=(int(target_size), int(target_size)), normal_image_override=prompt_path)
         else:
-            ds = MvtecDataset(path, class_name, normal_image_override=normal_image_path)
+            ds = MvtecDataset(path, class_name, resize_shape=(int(target_size), int(target_size)), normal_image_override=normal_image_path)
 
         image_normal = ds.get_random_normal_image()
-        loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False)
+        loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False, num_workers=2, collate_fn=_eval_collate_fn)
         image_normal = image_normal.unsqueeze(0).to(device)
         all_labels = []
         all_predictions = []

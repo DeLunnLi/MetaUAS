@@ -57,9 +57,8 @@ def _make_unet_decoder(
 
 class MetaUAS(nn.Module):
     """
-    Same topology as https://github.com/gaobb/MetaUAS/blob/main/metauas.py
-    Forward: (query, prompt) -> sigmoid mask logits, same as your training loop.
-    Optional: forward_batch(batch_dict) with keys query_image / prompt_image for eval parity.
+    Exact architecture matching official https://github.com/gaobb/MetaUAS/blob/main/metauas.py
+    Forward: (query, prompt) -> sigmoid mask prediction.
     """
 
     def __init__(
@@ -71,6 +70,8 @@ class MetaUAS(nn.Module):
         num_crossfa_layers: int,
         alignment_type: str,
         fusion_policy: str,
+        lock_encoder_bn: bool = True,
+        feat_drop_p: float = 0.0,
     ):
         super().__init__()
         self.encoder_name = encoder_name
@@ -80,6 +81,8 @@ class MetaUAS(nn.Module):
         self.num_alignment_layers = num_crossfa_layers
         self.alignment_type = alignment_type
         self.fusion_policy = fusion_policy
+        self.lock_encoder_bn = bool(lock_encoder_bn)
+        self.feat_drop_p = float(feat_drop_p)
 
         align_input_channels = [448, 160, 56]
         align_hidden_channels = [224, 80, 28]
@@ -177,20 +180,41 @@ class MetaUAS(nn.Module):
         else:
             self.mask_head = nn.Conv2d(decoder_channels[-1], 1, kernel_size=1, stride=1, padding=0)
 
-    def forward(self, query: torch.Tensor, prompt: torch.Tensor) -> torch.Tensor:
-        query_input = self.preprocess(query)
-        prompt_input = self.preprocess(prompt)
+        # Compatibility across segmentation_models_pytorch 0.3.x (*features) and 0.5.x (features: List[Tensor])
+        dec_params = list(inspect.signature(self.decoder.forward).parameters.values())
+        self._decoder_takes_list = (
+            len(dec_params) == 1 and dec_params[0].kind != inspect.Parameter.VAR_POSITIONAL
+        )
 
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.lock_encoder_bn:
+            self.encoder.eval()
+        return self
+
+    def encode_image(self, image: torch.Tensor):
+        """Extract frozen multi-scale encoder features once (for shared-prompt episodic reuse)."""
         with torch.no_grad():
-            query_encoded_features = self.encoder(query_input)
-            prompt_encoded_features = self.encoder(prompt_input)
+            return list(self.encoder(self.preprocess(image)))
 
+    def forward_with_prompt_features(self, query: torch.Tensor, prompt_encoded_features) -> torch.Tensor:
+        """Segment anomalies in query conditioned on pre-encoded support prompt_encoded_features."""
+        query_encoded_features = self.encode_image(query)
         q_feats = list(query_encoded_features)
         p_feats = list(prompt_encoded_features)
         for i in range(len(self.alignment)):
-            q_feats[-(i + 1)] = self.alignment[i](q_feats[-(i + 1)], p_feats[-(i + 1)])
+            qf_i = q_feats[-(i + 1)]
+            pf_i = p_feats[-(i + 1)]
+            if self.training and self.feat_drop_p > 0.0 and i < len(self.alignment) - 1:
+                qf_i = F.dropout(qf_i, p=self.feat_drop_p, training=True)
+                pf_i = F.dropout(pf_i, p=self.feat_drop_p, training=True)
+            q_feats[-(i + 1)] = self.alignment[i](qf_i, pf_i)
 
-        query_decoded_features = self.decoder(*q_feats[self.encoder_depth - self.decoder_depth :])
+        dec_inputs = q_feats[self.encoder_depth - self.decoder_depth :]
+        if self._decoder_takes_list:
+            query_decoded_features = self.decoder(dec_inputs)
+        else:
+            query_decoded_features = self.decoder(*dec_inputs)
 
         if self.decoder_name in {"fpn", "fpncat", "fpnadd"}:
             output = F.interpolate(
@@ -207,6 +231,9 @@ class MetaUAS(nn.Module):
             output = self.mask_head(query_decoded_features)
 
         return output.sigmoid()
+
+    def forward(self, query: torch.Tensor, prompt: torch.Tensor) -> torch.Tensor:
+        return self.forward_with_prompt_features(query, self.encode_image(prompt))
 
     def forward_batch(self, batch: dict) -> torch.Tensor:
         return self.forward(batch["query_image"], batch["prompt_image"])

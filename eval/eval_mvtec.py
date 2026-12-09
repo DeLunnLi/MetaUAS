@@ -37,6 +37,9 @@ from dataset.MvtecDataset import MvtecDataset
 from dataset.VisaDataset import VISA_CLASS_NAMES, VisaDataset
 from module import MetaUAS
 from utils.meta_utils import read_image_as_tensor, safely_load_state_dict
+from utils.metric import _eval_collate_fn
+from PIL import Image
+import torchvision.transforms as T
 
 METRIC_KEYS = ["I-ROC", "I-PR", "I-F1max", "P-ROC", "P-PR", "P-F1max", "P-PRO"]
 
@@ -45,9 +48,14 @@ MVTEC_CLASS_NAMES = [
     "metal_nut", "pill", "screw", "tile", "toothbrush", "transistor", "wood", "zipper",
 ]
 
+GOODSAD_CLASS_NAMES = [
+    "cigarette_box", "drink_bottle", "drink_can", "food_bottle", "food_box", "food_package",
+]
+
 DATASET_CONFIG = {
     "mvtec": {"class_names": MVTEC_CLASS_NAMES, "dataset_cls": MvtecDataset},
     "visa": {"class_names": VISA_CLASS_NAMES, "dataset_cls": VisaDataset},
+    "goodsad": {"class_names": GOODSAD_CLASS_NAMES, "dataset_cls": MvtecDataset},
 }
 
 
@@ -56,37 +64,41 @@ DATASET_CONFIG = {
 # ---------------------------------------------------------------------------
 
 def compute_pro_multi_image(
-    preds: List[np.ndarray], masks: List[np.ndarray], num_thresh: int = 200
+    preds: List[np.ndarray], masks: List[np.ndarray], num_thresh: int = 200, max_fpr: float = 0.3
 ) -> float:
-    all_comp_masks: List[np.ndarray] = []
-    all_pred_flat_parts: List[np.ndarray] = []
-    for pred, mask in zip(preds, masks):
-        mask = mask.astype(np.uint8)
-        if mask.sum() == 0:
-            continue
-        labeled, ncomp = connected_components_label(mask)
-        for comp_id in range(1, ncomp + 1):
-            comp_mask = (labeled == comp_id)
-            all_comp_masks.append(comp_mask.flatten())
-            all_pred_flat_parts.append(pred.flatten())
-
-    total_components = len(all_comp_masks)
-    if total_components == 0:
+    """Standard MVTec AUPRO integrated up to FPR <= max_fpr (0.3), vectorized via searchsorted."""
+    all_p = np.concatenate([p.ravel() for p in preds])
+    all_m = np.concatenate([m.astype(np.uint8).ravel() for m in masks])
+    neg_scores = np.sort(all_p[all_m == 0])
+    if neg_scores.size == 0:
         return 0.0
 
-    threshs = np.linspace(0.0, 1.0, num_thresh)
-    pro_curve = np.zeros(num_thresh, dtype=np.float64)
-    for i, thresh in enumerate(threshs):
-        total_overlap = 0.0
-        for comp_flat, pred_flat in zip(all_comp_masks, all_pred_flat_parts):
-            bin_pred = (pred_flat >= thresh).astype(np.uint8)
-            comp_size = comp_flat.sum()
-            if comp_size == 0:
-                continue
-            inter = (bin_pred & comp_flat).sum()
-            total_overlap += inter / comp_size
-        pro_curve[i] = total_overlap / total_components
-    return float(np.trapz(pro_curve, threshs)) / threshs[-1] * 100
+    comps: List[np.ndarray] = []
+    for pred, mask in zip(preds, masks):
+        m_u8 = mask.astype(np.uint8)
+        if m_u8.sum() == 0:
+            continue
+        labeled, ncomp = connected_components_label(m_u8)
+        for comp_id in range(1, ncomp + 1):
+            comps.append(np.sort(pred[labeled == comp_id]))
+    if not comps:
+        return 0.0
+
+    qs = np.linspace(1.0 - max_fpr, 1.0, num_thresh)
+    threshs = np.quantile(neg_scores, qs)
+    fprs = (neg_scores.size - np.searchsorted(neg_scores, threshs, side="left")) / float(neg_scores.size)
+    pros = np.zeros(num_thresh, dtype=np.float64)
+    for c in comps:
+        pros += (c.size - np.searchsorted(c, threshs, side="left")) / float(c.size)
+    pros /= float(len(comps))
+
+    order = np.argsort(fprs)
+    fprs = fprs[order]
+    pros = pros[order]
+    keep = fprs <= max_fpr
+    if keep.sum() < 2:
+        return 0.0
+    return float(auc(fprs[keep], pros[keep]) / max_fpr * 100.0)
 
 
 def compute_image_metrics(scores: np.ndarray, labels: np.ndarray) -> Tuple[float, float, float]:
@@ -128,6 +140,12 @@ def load_mask(path: Optional[str], target_hw: Tuple[int, int]) -> np.ndarray:
     mask = cv2.resize(mask, (target_hw[1], target_hw[0]), interpolation=cv2.INTER_NEAREST)
     return (mask > 127).astype(np.uint8)
 
+
+
+def load_prompt_tensor(path: str, target_hw: Tuple[int, int]) -> torch.Tensor:
+    img = Image.open(path).convert("RGB")
+    tf = T.Compose([T.Resize(target_hw, Image.LANCZOS), T.CenterCrop(target_hw), T.ToTensor()])
+    return tf(img)
 
 # ---------------------------------------------------------------------------
 # Evaluation engine
@@ -177,7 +195,7 @@ def evaluate_class_oneprompt(
     dataset_cls= MvtecDataset,
 ) -> Dict[str, float]:
     ds = dataset_cls(dataset_path, class_name)
-    loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False)
+    loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False, num_workers=4, collate_fn=_eval_collate_fn)
     prompt_4d = prompt_image.unsqueeze(0).to(device)
 
     all_scores: List[float] = []
@@ -233,7 +251,7 @@ def run_oneprompt(args, device, target_size, data_root, prompt_root, class_names
         for cls_name in tqdm(class_names, desc=f"Oneprompt [{run_tag}]"):
             if cls_name in prompt_map:
                 rel = prompt_map[cls_name]["filename"]
-                prompt_img = read_image_as_tensor(str(prompt_root / rel))
+                prompt_img = load_prompt_tensor(str(prompt_root / rel), target_size)
             else:
                 ds_tmp = dataset_cls(data_root, cls_name)
                 prompt_img = ds_tmp.get_random_normal_image()
@@ -306,7 +324,7 @@ def evaluate_class_topk(
             preds_k = []
             for pi in range(k):
                 prompt_path = str(prompt_root / prompts[pi])
-                prompt_img = read_image_as_tensor(prompt_path).unsqueeze(0).to(device)
+                prompt_img = load_prompt_tensor(prompt_path, target_size).unsqueeze(0).to(device)
                 pred = predict_batch(model, test_img, prompt_img)[0].cpu().numpy()
                 preds_k.append(pred)
             pred = np.mean(preds_k, axis=0)
@@ -403,8 +421,8 @@ def print_plain_table(all_run_results: dict, class_names: list):
 # ---------------------------------------------------------------------------
 
 def parse_args():
-    p = argparse.ArgumentParser(description="MVTec AD / VisA evaluation")
-    p.add_argument("--dataset", type=str, default="mvtec", choices=["mvtec", "visa"])
+    p = argparse.ArgumentParser(description="MVTec AD / VisA / GoodsAD evaluation")
+    p.add_argument("--dataset", type=str, default="mvtec", choices=["mvtec", "visa", "goodsad"])
     p.add_argument("--mode", type=str, default="oneprompt", choices=["oneprompt", "topk"])
     p.add_argument("--checkpoint", type=str, required=True, help="Model checkpoint (.pth)")
     p.add_argument("--data-root", type=str, default=None, help="Dataset root")
@@ -443,14 +461,17 @@ def main():
         data_root = args.data_root
     elif args.dataset == "visa":
         data_root = str(Path.home() / "datasets/visa")
+    elif args.dataset == "goodsad":
+        data_root = str(Path.home() / "datasets/GoodsAD")
     else:
         data_root = str(Path.home() / "datasets/mvtec_ad")
     prompt_root = Path(args.prompt_root) if args.prompt_root else Path(data_root)
 
+    eval_subdir = {"mvtec": "MVTec-AD", "visa": "VisA-AD", "goodsad": "GoodsAD"}[args.dataset]
     if args.oneprompt_dir is None and args.mode == "oneprompt":
-        args.oneprompt_dir = f"eval/{'VisA-AD' if args.dataset == 'visa' else 'MVTec-AD'}"
+        args.oneprompt_dir = f"eval/{eval_subdir}"
     if args.topk_json is None and args.mode == "topk":
-        args.topk_json = f"eval/{'VisA-AD' if args.dataset == 'visa' else 'MVTec-AD'}/test-train-top10pair-eb4.json"
+        args.topk_json = f"eval/{eval_subdir}/test-train-top10pair-eb4.json"
 
     if args.mode == "oneprompt":
         all_run_results, class_names_out = run_oneprompt(

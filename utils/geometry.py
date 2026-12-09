@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import inspect
 
 import kornia as K
 import shapely.affinity
@@ -120,8 +121,23 @@ def merge_shapely_polygons_into_annotations(transformed_segmentations, annotatio
 
 def resize_image_and_annotations(input_image_as_tensor, output_shape_as_hw, annotations=None):
     """Resize image and optionally its annotations to the specified output dimensions."""
-    resize_augmentation = K.augmentation.Resize(output_shape_as_hw, return_transform=True)
-    resized_input_tensor, transformation = resize_augmentation(input_image_as_tensor)
+    if "return_transform" in inspect.signature(K.augmentation.Resize.__init__).parameters:
+        resize_augmentation = K.augmentation.Resize(output_shape_as_hw, return_transform=True)
+        resized_input_tensor, transformation = resize_augmentation(input_image_as_tensor)
+    else:
+        resize_augmentation = K.augmentation.Resize(output_shape_as_hw)
+        resized_input_tensor = resize_augmentation(input_image_as_tensor)
+        transformation = resize_augmentation.transform_matrix
+        if transformation is None:
+            in_h, in_w = input_image_as_tensor.shape[-2:]
+            out_h, out_w = output_shape_as_hw
+            sx = float(out_w) / float(max(in_w, 1))
+            sy = float(out_h) / float(max(in_h, 1))
+            transformation = torch.tensor(
+                [[[sx, 0.0, 0.0], [0.0, sy, 0.0], [0.0, 0.0, 1.0]]],
+                device=resized_input_tensor.device,
+                dtype=resized_input_tensor.dtype,
+            )
     resized_input_tensor = resized_input_tensor.squeeze()
     if annotations is None:
         return resized_input_tensor, None
