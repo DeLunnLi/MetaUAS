@@ -1,6 +1,6 @@
 # MetaUAS
 
-Unofficial PyTorch implementation of [MetaUAS: Universal Anomaly Segmentation with One-Prompt Meta-Learning](https://arxiv.org/abs/2505.09265) (NeurIPS 2024), strictly preserving the original network architecture (`EfficientNet-B4` frozen encoder + `UNet` decoder + 3-layer Soft Alignment, `22.1M` total / `4.58M` learnable parameters) and pure binary cross-entropy objective (Eq. 7), comprehensively evaluated across all four official benchmarks (**MVTec-AD**, **VisA**, **GoodsAD**, and **Real-IAD**).
+Unofficial PyTorch implementation of [MetaUAS: Universal Anomaly Segmentation with One-Prompt Meta-Learning](https://arxiv.org/abs/2505.09265).
 
 ## 🖼️ Framework
 
@@ -10,7 +10,7 @@ Unofficial PyTorch implementation of [MetaUAS: Universal Anomaly Segmentation wi
 
 ### 1. 🔧 COCO Data Preprocessing
 
-Install [LaMa](https://github.com/advimman/lama) and download the pretrained `big-lama` weights:
+Install [LaMa](https://github.com/advimman/lama) and download the pretrained model:
 
 ```bash
 git clone https://github.com/advimman/lama.git
@@ -20,58 +20,40 @@ curl -LJO https://huggingface.co/smartywu/big-lama/resolve/main/big-lama.zip
 unzip big-lama.zip -d lama/big-lama/
 ```
 
-Prepare MS-COCO `train2017` images/annotations and DTD textures, then generate the high-fidelity `refine=True` multi-instance `coco-inpainted` dataset (~62K images, ~103K variants):
+Then prepare COCO train2017 images and annotations:
 
 ```bash
 # Expected structure:
 # /path/to/coco/train2017/   # COCO train images
 # /path/to/coco/annotations/ # instances_train2017.json
-# /path/to/dtd/images/       # DTD texture images (*/*.jpg)
 
-DATA_DIR=/path/to/coco \
-OUT_CYWS=/path/to/coco-inpainted/train \
-LAMA_REPO_DIR=/path/to/lama \
-TARGET_IMAGES=62000 \
-REFINE=1 \
-PRIORITIZE_MULTI_INSTANCE=1 \
+# Generate CYWS coco-inpainted dataset
 bash scripts/run_generate_cyws_dataset.sh
-
-# Optional: audit quality of the generated CYWS dataset
-python dataset/inpaint_quality.py --cyws-root /path/to/coco-inpainted/train --min-quality-score 85.0
 ```
 
-> Alternatively, you can download the pre-generated dataset from [CYWS](https://thor.robots.ox.ac.uk/~vgg/data/cyws/coco-inpainted.tar).
+> Adjust paths in `scripts/run_generate_cyws_dataset.sh` before running.
+>
+> Alternatively, you can directly download the pre-generated COCO inpainted dataset from [CYWS](https://thor.robots.ox.ac.uk/~vgg/data/cyws/coco-inpainted.tar).
 
 ### 2. 🔥 Training
-
-Single-stage 30-epoch One-Prompt Episodic Meta-Learning from scratch (`Global BS = 128`, `AdamW lr = 1e-4, wd = 0.0005`, pure Eq. 7 `BCELoss`):
 
 ```bash
 pip install -r requirements.txt
 
-# Train 256x256 model (4x GPU, BS=32/GPU -> Global BS=128, 30 epochs)
-CI_ROOT=/path/to/coco-inpainted/train \
-COCO_IMG=/path/to/coco/train2017 \
-DTD=/path/to/dtd/images \
-MVTEC_ROOT=/path/to/mvtec_ad \
+# 256x256 (default)
 bash scripts/train_on_4gpu.sh
 
-# Train native 512x512 model (4x GPU, BS=32/GPU -> Global BS=128, 30 epochs)
-TARGET_SIZE=512 \
-CI_ROOT=/path/to/coco-inpainted/train \
-COCO_IMG=/path/to/coco/train2017 \
-DTD=/path/to/dtd/images \
-MVTEC_ROOT=/path/to/mvtec_ad \
-bash scripts/train_on_4gpu.sh
+# 512x512
+TARGET_SIZE=512 bash scripts/train_on_4gpu.sh
 ```
 
-> Supported meta-learning strategies via `META_STRATEGY`: `reptile` (default, best overall), `fomaml`, `episodic`, and `pair`.
+> Adjust `CI_ROOT`, `COCO_IMG`, `DTD`, `MVTEC_ROOT` in `scripts/train_meta_4gpu.sh` before running.
 
 ### 3. 📈 Evaluation
 
-Two official evaluation modes are supported:
-- **MetaUAS (`--mode oneprompt`)**: one random normal sample per class as prompt, averaged over 5 seeds (`1, 3, 5, 7, 9`)
-- **MetaUAS\* (`--mode topk --top-k 1`)**: per-image top-1 most similar normal sample as prompt
+Two evaluation modes are supported:
+- **Oneprompt**: one random normal sample per class as prompt, 5-seed averaging (`1, 3, 5, 7, 9`)
+- **TopK**: per-image top-k most similar normal samples as prompts
 
 ```bash
 # Download pretrained checkpoints
@@ -79,48 +61,37 @@ mkdir -p checkpoints
 wget -P checkpoints https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-256.pth
 wget -P checkpoints https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-512.pth
 
-CKPT_256=checkpoints/metauas-256.pth \
-CKPT_512=checkpoints/metauas-512.pth \
-MVTEC_ROOT=/path/to/mvtec_ad \
-VISA_ROOT=/path/to/visa \
-GOODSAD_ROOT=/path/to/GoodsAD \
+# Run evaluation on MVTec AD, VisA, and GoodsAD
 bash scripts/run_eval_mvtec.sh
 ```
 
+> Adjust `CKPT_256`, `CKPT_512`, `MVTEC_ROOT`, `VISA_ROOT`, `GOODSAD_ROOT` in `scripts/run_eval_mvtec.sh` before running.
+
 ## 📊 Performance & Checkpoints
 
-> Single-stage 30-epoch training on 4× NVIDIA A100-80GB (`Global BS = 128`, `AdamW lr = 1e-4`, `weight_decay = 5e-4`, pure `BCELoss`). Exact original model complexity: **`22.13M` total (`4.58M` learnable) parameters**, **`2.12 ms/img` @ `256×256`** and **`7.96 ms/img` @ `512×512`** (`BS = 32`, A100).
+> Experiments run on 4× NVIDIA A100-80GB, global batch size 128, 30 epochs, AdamW `lr=1e-4`, `weight_decay=0.0005`.
 
-### Summary Comparison vs. NeurIPS'24 Paper & Prior Baseline
+### Summary
 
-| Dataset (Size) | Method / Version | Mode | I-ROC | I-PR | I-F1<sub>max</sub> | P-ROC | P-PR | P-F1<sub>max</sub> | P-PRO |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **MVTec-AD** (`256×256`) | Prior Unofficial Baseline (`50ep`) | MetaUAS (5-seed) | 89.1±1.1 | 94.5±1.0 | 92.1±0.6 | 95.1±0.2 | 54.8±0.9 | 53.4±0.6 | 83.8±0.6 |
-| **MVTec-AD** (`256×256`) | NeurIPS'24 Paper (`30ep`) | MetaUAS (5-seed) | 90.7±0.7 | 95.7±0.6 | 92.5±0.3 | 94.6±0.2 | 59.3±1.4 | 57.5±1.1 | 82.6±0.6 |
-| **MVTec-AD** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS (5-seed)** | **90.9±1.2** | **95.9±0.6** | **92.7±0.6** | **95.5±0.3** | **60.7±1.6** | **59.4±1.1** | **87.8±0.6** |
-| **MVTec-AD** (`256×256`) | NeurIPS'24 Paper (`30ep`) | MetaUAS\* (top-1) | 94.2 | 97.6 | 93.9 | 95.3 | 63.7 | 61.6 | 83.1 |
-| **MVTec-AD** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS\* (top-1)** | 93.2 | 97.0 | 93.7 | **96.4** | **64.8** | **62.6** | **90.0** |
-| **MVTec-AD** (`512×512`) | NeurIPS'24 Paper Table 2 (`30ep`) | MetaUAS (5-seed) | 90.4±1.8 | - | - | 92.9±0.4 | 57.2±1.9 | - | - |
-| **MVTec-AD** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS (5-seed)** | 89.7±1.4 | 95.1±0.7 | 91.9±0.4 | **95.5±0.2** | **60.5±1.3** | 59.5±0.9 | 88.0±0.5 |
-| **MVTec-AD** (`512×512`) | NeurIPS'24 Paper Table 2 (`30ep`) | MetaUAS\* (top-1) | 93.2 | - | - | 93.3 | 59.8 | - | - |
-| **MVTec-AD** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS\* (top-1)** | **93.5** | 96.9 | 92.9 | **96.0** | **65.5** | 63.3 | 89.9 |
-| **VisA** (`256×256`) | Prior Unofficial Baseline (`50ep`) | MetaUAS (5-seed) | 78.2±2.0 | 81.5±1.5 | 80.2±1.0 | 95.3±0.5 | 37.0±0.9 | 40.5±0.6 | 70.3±1.5 |
-| **VisA** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS (5-seed)** | 77.4±1.3 | 81.0±1.1 | 79.1±0.9 | **95.7±0.9** | **43.0±0.6** | **45.3±0.7** | **80.1±1.3** |
-| **VisA** (`512×512`) | NeurIPS'24 Paper (`30ep`) | MetaUAS (5-seed) | 81.2±1.7 | 84.5±1.4 | 80.2±0.7 | 92.2±0.7 | 42.7±0.8 | 44.7±0.6 | 60.4±1.5 |
-| **VisA** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS (5-seed)** | **82.3±0.8** | **84.5±0.9** | **81.5±0.5** | **96.5±0.4** | **45.2±0.6** | **47.1±0.7** | **82.8±1.2** |
-| **VisA** (`512×512`) | NeurIPS'24 Paper (`30ep`) | MetaUAS\* (top-1) | 83.4 | 85.7 | 81.3 | 92.0 | 43.9 | 45.6 | 57.3 |
-| **VisA** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS\* (top-1)** | **84.1** | 85.4 | **82.3** | **96.7** | **45.9** | **47.6** | **84.5** |
-| **GoodsAD** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS (5-seed)** | 51.8±1.2 | 57.1±0.6 | 71.3±0.0 | 87.0±0.6 | 6.3±0.3 | 12.1±0.4 | 51.1±1.6 |
-| **GoodsAD** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS\* (top-1)** | 86.3 | 88.2 | 83.1 | **97.4** | 49.8 | 53.4 | **86.4** |
-| **GoodsAD** (`512×512`) | NeurIPS'24 Paper (`30ep`) | MetaUAS (5-seed) | 54.5±1.0 | 58.5±0.4 | 71.5±0.1 | 88.5±0.6 | 8.6±0.7 | 14.0±0.7 | 59.0±1.3 |
-| **GoodsAD** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS (5-seed)** | 48.5±1.4 | 54.7±1.2 | 71.3±0.0 | 86.9±0.6 | 6.5±0.3 | 12.2±0.3 | 50.4±0.8 |
-| **GoodsAD** (`512×512`) | NeurIPS'24 Paper (`30ep`) | MetaUAS\* (top-1) | 90.1 | 91.7 | 85.7 | 97.4 | 53.7 | 55.5 | 70.8 |
-| **GoodsAD** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS\* (top-1)** | 88.8 | 89.8 | 85.6 | **97.6** | 48.8 | 51.9 | **87.1** |
-| **Real-IAD** (`30 cats`) | Official `gaobb/MetaUAS` (1-shot) | MetaUAS (5-seed) | 80.0±0.4 | 77.9±0.4 | 72.4±0.4 | 95.6±0.2 | 36.6±1.1 | 39.7±1.0 | 83.5±0.7 |
-| **Real-IAD** (`256×256`) | **Ours (`metauas-256`, `30ep`)** | **MetaUAS (5-seed)** | **81.5±0.3** | **79.9±0.4** | **75.8±0.2** | **97.5±0.1** | **47.1±0.6** | **48.9±0.6** | **85.4±0.4** |
-| **Real-IAD** (`512×512`) | **Ours (`metauas-512`, `30ep`)** | **MetaUAS (5-seed)** | **83.2±0.3** | **82.0±0.2** | **77.0±0.1** | **97.9±0.1** | **49.6±0.9** | **50.4±0.8** | **90.0±0.4** |
+| Dataset | Size | Mode | I-ROC | I-PR | I-F1<sub>max</sub> | P-ROC | P-PR | P-F1<sub>max</sub> | P-PRO |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **MVTec-AD** | 256 | MetaUAS | 90.9±1.2 | 95.9±0.6 | 92.7±0.6 | 95.5±0.3 | 60.7±1.6 | 59.4±1.1 | 87.8±0.6 |
+| **MVTec-AD** | 256 | MetaUAS\* | 93.2 | 97.0 | 93.7 | 96.4 | 64.8 | 62.6 | 90.0 |
+| **MVTec-AD** | 512 | MetaUAS | 89.7±1.4 | 95.1±0.7 | 91.9±0.4 | 95.5±0.2 | 60.5±1.3 | 59.5±0.9 | 88.0±0.5 |
+| **MVTec-AD** | 512 | MetaUAS\* | 93.5 | 96.9 | 92.9 | 96.0 | 65.5 | 63.3 | 89.9 |
+| **VisA** | 256 | MetaUAS | 77.4±1.3 | 81.0±1.1 | 79.1±0.9 | 95.7±0.9 | 43.0±0.6 | 45.3±0.7 | 80.1±1.3 |
+| **VisA** | 512 | MetaUAS | 82.3±0.8 | 84.5±0.9 | 81.5±0.5 | 96.5±0.4 | 45.2±0.6 | 47.1±0.7 | 82.8±1.2 |
+| **VisA** | 512 | MetaUAS\* | 84.1 | 85.4 | 82.3 | 96.7 | 45.9 | 47.6 | 84.5 |
+| **GoodsAD** | 256 | MetaUAS | 51.8±1.2 | 57.1±0.6 | 71.3±0.0 | 87.0±0.6 | 6.3±0.3 | 12.1±0.4 | 51.1±1.6 |
+| **GoodsAD** | 256 | MetaUAS\* | 86.3 | 88.2 | 83.1 | 97.4 | 49.8 | 53.4 | 86.4 |
+| **GoodsAD** | 512 | MetaUAS | 48.5±1.4 | 54.7±1.2 | 71.3±0.0 | 86.9±0.6 | 6.5±0.3 | 12.2±0.3 | 50.4±0.8 |
+| **GoodsAD** | 512 | MetaUAS\* | 88.8 | 89.8 | 85.6 | 97.6 | 48.8 | 51.9 | 87.1 |
+| **Real-IAD** (30 cls) | 256 | MetaUAS | 81.5±0.3 | 79.9±0.4 | 75.8±0.2 | 97.5±0.1 | 47.1±0.6 | 48.9±0.6 | 85.4±0.4 |
+| **Real-IAD** (30 cls) | 512 | MetaUAS | 83.2±0.3 | 82.0±0.2 | 77.0±0.1 | 97.9±0.1 | 49.6±0.9 | 50.4±0.8 | 90.0±0.4 |
 
-### Per-Class Results — MVTec-AD (`256×256`)
+### Results
+
+#### MVTec-AD (256×256)
 
 <div align="center">
 
@@ -144,7 +115,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="15">MetaUAS<br/>(5-seed)</td>
+<td rowspan="15">MetaUAS</td>
 <td>bottle</td>
 <td>99.8±0.2</td><td>99.9±0.1</td><td>98.9±0.8</td><td>99.1±0.1</td><td>91.4±0.7</td><td>83.7±1.2</td><td>95.5±0.7</td>
 </tr>
@@ -164,8 +135,8 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>zipper</td><td>92.5±5.4</td><td>97.9±1.7</td><td>94.3±2.1</td><td>95.1±1.7</td><td>51.4±5.8</td><td>51.1±5.3</td><td>85.7±3.4</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>90.9±1.2</b></td><td style="border-bottom: 1px solid #fff;"><b>95.9±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>92.7±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>95.5±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>60.7±1.6</b></td><td style="border-bottom: 1px solid #fff;"><b>59.4±1.1</b></td><td style="border-bottom: 1px solid #fff;"><b>87.8±0.6</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">90.9±1.2</td><td style="border-bottom: 1px solid #fff;">95.9±0.6</td><td style="border-bottom: 1px solid #fff;">92.7±0.6</td><td style="border-bottom: 1px solid #fff;">95.5±0.3</td><td style="border-bottom: 1px solid #fff;">60.7±1.6</td><td style="border-bottom: 1px solid #fff;">59.4±1.1</td><td style="border-bottom: 1px solid #fff;">87.8±0.6</td>
 </tr>
 </tbody>
 </table>
@@ -196,7 +167,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="15">MetaUAS*<br/>(top-1)</td>
+<td rowspan="15">MetaUAS*</td>
 <td>bottle</td>
 <td>99.9</td><td>100.0</td><td>99.2</td><td>99.1</td><td>91.4</td><td>83.6</td><td>96.0</td>
 </tr>
@@ -216,15 +187,15 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>zipper</td><td>88.6</td><td>96.7</td><td>91.9</td><td>94.6</td><td>49.5</td><td>49.0</td><td>85.1</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>93.2</b></td><td style="border-bottom: 1px solid #fff;"><b>97.0</b></td><td style="border-bottom: 1px solid #fff;"><b>93.7</b></td><td style="border-bottom: 1px solid #fff;"><b>96.4</b></td><td style="border-bottom: 1px solid #fff;"><b>64.8</b></td><td style="border-bottom: 1px solid #fff;"><b>62.6</b></td><td style="border-bottom: 1px solid #fff;"><b>90.0</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">93.2</td><td style="border-bottom: 1px solid #fff;">97.0</td><td style="border-bottom: 1px solid #fff;">93.7</td><td style="border-bottom: 1px solid #fff;">96.4</td><td style="border-bottom: 1px solid #fff;">64.8</td><td style="border-bottom: 1px solid #fff;">62.6</td><td style="border-bottom: 1px solid #fff;">90.0</td>
 </tr>
 </tbody>
 </table>
 
 </div>
 
-### Per-Class Results — VisA (`512×512`)
+#### VisA (512×512)
 
 <div align="center">
 
@@ -248,7 +219,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="12">MetaUAS<br/>(5-seed)</td>
+<td rowspan="12">MetaUAS</td>
 <td>candle</td>
 <td>89.4±1.9</td><td>91.4±1.5</td><td>82.2±1.4</td><td>99.2±0.2</td><td>56.4±2.6</td><td>60.4±1.6</td><td>96.2±0.3</td>
 </tr>
@@ -265,8 +236,8 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>pipe_fryum</td><td>96.4±2.6</td><td>98.0±1.3</td><td>94.7±2.1</td><td>99.1±0.1</td><td>72.0±1.8</td><td>66.3±1.3</td><td>95.9±0.8</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>82.3±0.8</b></td><td style="border-bottom: 1px solid #fff;"><b>84.5±0.9</b></td><td style="border-bottom: 1px solid #fff;"><b>81.5±0.5</b></td><td style="border-bottom: 1px solid #fff;"><b>96.5±0.4</b></td><td style="border-bottom: 1px solid #fff;"><b>45.2±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>47.1±0.7</b></td><td style="border-bottom: 1px solid #fff;"><b>82.8±1.2</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">82.3±0.8</td><td style="border-bottom: 1px solid #fff;">84.5±0.9</td><td style="border-bottom: 1px solid #fff;">81.5±0.5</td><td style="border-bottom: 1px solid #fff;">96.5±0.4</td><td style="border-bottom: 1px solid #fff;">45.2±0.6</td><td style="border-bottom: 1px solid #fff;">47.1±0.7</td><td style="border-bottom: 1px solid #fff;">82.8±1.2</td>
 </tr>
 </tbody>
 </table>
@@ -297,7 +268,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="12">MetaUAS*<br/>(top-1)</td>
+<td rowspan="12">MetaUAS*</td>
 <td>candle</td>
 <td>88.5</td><td>90.4</td><td>80.8</td><td>99.0</td><td>56.3</td><td>62.0</td><td>94.4</td>
 </tr>
@@ -314,15 +285,15 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>pipe_fryum</td><td>97.3</td><td>98.2</td><td>97.0</td><td>98.9</td><td>67.6</td><td>61.4</td><td>96.2</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>84.1</b></td><td style="border-bottom: 1px solid #fff;"><b>85.4</b></td><td style="border-bottom: 1px solid #fff;"><b>82.3</b></td><td style="border-bottom: 1px solid #fff;"><b>96.7</b></td><td style="border-bottom: 1px solid #fff;"><b>45.9</b></td><td style="border-bottom: 1px solid #fff;"><b>47.6</b></td><td style="border-bottom: 1px solid #fff;"><b>84.5</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">84.1</td><td style="border-bottom: 1px solid #fff;">85.4</td><td style="border-bottom: 1px solid #fff;">82.3</td><td style="border-bottom: 1px solid #fff;">96.7</td><td style="border-bottom: 1px solid #fff;">45.9</td><td style="border-bottom: 1px solid #fff;">47.6</td><td style="border-bottom: 1px solid #fff;">84.5</td>
 </tr>
 </tbody>
 </table>
 
 </div>
 
-### Per-Class Results — GoodsAD (`512×512`)
+#### GoodsAD (512×512)
 
 <div align="center">
 
@@ -346,7 +317,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="6">MetaUAS<br/>(5-seed)</td>
+<td rowspan="6">MetaUAS</td>
 <td>cigarette_box</td>
 <td>41.6±3.3</td><td>51.4±2.2</td><td>73.2±0.2</td><td>81.8±2.0</td><td>9.6±1.3</td><td>19.8±1.2</td><td>37.7±6.2</td>
 </tr>
@@ -357,8 +328,8 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>food_package</td><td>46.6±2.8</td><td>45.5±2.7</td><td>64.7±0.2</td><td>85.4±1.3</td><td>1.9±0.4</td><td>3.8±0.6</td><td>41.7±2.5</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>48.5±1.4</b></td><td style="border-bottom: 1px solid #fff;"><b>54.7±1.2</b></td><td style="border-bottom: 1px solid #fff;"><b>71.3±0.0</b></td><td style="border-bottom: 1px solid #fff;"><b>86.9±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>6.5±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>12.2±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>50.4±0.8</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">48.5±1.4</td><td style="border-bottom: 1px solid #fff;">54.7±1.2</td><td style="border-bottom: 1px solid #fff;">71.3±0.0</td><td style="border-bottom: 1px solid #fff;">86.9±0.6</td><td style="border-bottom: 1px solid #fff;">6.5±0.3</td><td style="border-bottom: 1px solid #fff;">12.2±0.3</td><td style="border-bottom: 1px solid #fff;">50.4±0.8</td>
 </tr>
 </tbody>
 </table>
@@ -389,7 +360,7 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="6">MetaUAS*<br/>(top-1)</td>
+<td rowspan="6">MetaUAS*</td>
 <td>cigarette_box</td>
 <td>93.2</td><td>94.1</td><td>90.2</td><td>98.0</td><td>66.1</td><td>68.3</td><td>93.4</td>
 </tr>
@@ -400,45 +371,25 @@ bash scripts/run_eval_mvtec.sh
 <tr><td>food_package</td><td>81.6</td><td>78.8</td><td>75.7</td><td>97.4</td><td>24.6</td><td>30.5</td><td>81.0</td></tr>
 <tr>
 <td style="border-bottom: 1px solid #fff;"></td>
-<td style="text-align: left; border-bottom: 1px solid #fff;"><b>mean</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>88.8</b></td><td style="border-bottom: 1px solid #fff;"><b>89.8</b></td><td style="border-bottom: 1px solid #fff;"><b>85.6</b></td><td style="border-bottom: 1px solid #fff;"><b>97.6</b></td><td style="border-bottom: 1px solid #fff;"><b>48.8</b></td><td style="border-bottom: 1px solid #fff;"><b>51.9</b></td><td style="border-bottom: 1px solid #fff;"><b>87.1</b></td>
+<td style="text-align: left; border-bottom: 1px solid #fff;">mean</td>
+<td style="border-bottom: 1px solid #fff;">88.8</td><td style="border-bottom: 1px solid #fff;">89.8</td><td style="border-bottom: 1px solid #fff;">85.6</td><td style="border-bottom: 1px solid #fff;">97.6</td><td style="border-bottom: 1px solid #fff;">48.8</td><td style="border-bottom: 1px solid #fff;">51.9</td><td style="border-bottom: 1px solid #fff;">87.1</td>
 </tr>
 </tbody>
 </table>
 
 </div>
 
-### Pretrained Checkpoints
+### Pretrained Models
 
-- **MetaUAS-256 (`metauas-256.pth`)**: [GitHub Release v2.0](https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-256.pth) — MVTec-AD `90.9 / 95.9 / 92.7 / 95.5 / 60.7 / 59.4 / 87.8`, Real-IAD `81.5 / 47.1 / 85.4`
-- **MetaUAS-512 (`metauas-512.pth`)**: [GitHub Release v2.0](https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-512.pth) — VisA `82.3 / 84.5 / 81.5 / 96.5 / 45.2 / 47.1 / 82.8`, GoodsAD\* `88.8 / 97.6 / 87.1`, Real-IAD `83.2 / 49.6 / 90.0`
+- MetaUAS-256: [metauas-256.pth](https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-256.pth)
+- MetaUAS-512: [metauas-512.pth](https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-512.pth)
 
----
+## 📝 Updates
 
-## ✨ Updates & Key Improvements
-
-Compared to the initial unofficial baseline (`89.1 I-ROC / 54.8 P-PR` on MVTec-AD @ `50 epochs`), this release introduces the following minimal, paper-faithful upgrades while keeping the **original `gaobb/MetaUAS` network architecture (`4,582,722` learnable params) and inference graph 100% unchanged**:
-
-1. **True One-Prompt Episodic Meta-Learning (`train/train_meta_episodic.py`, `dataset/meta_episode_dataset.py`)**
-   - Replaced flat i.i.d. pair training with shared-prompt dual-task episodes `(p_sup, q_obj, q_loc[, q_norm])` that encode the normal prompt once (`encode_image`) and optimize via symmetric **Reptile** (default) or **FOMAML** inner-loop adaptation under **pure Eq. (7) `nn.BCELoss()`** and Appendix A optimization (`30 epochs`, `Global BS = 128`, `AdamW lr = 1e-4, wd = 0.0005`).
-   - Consolidated all training into a single minimal trainer and single launch script (`scripts/train_meta_4gpu.sh` / `scripts/train_on_4gpu.sh`) supporting both `256×256` and native `512×512`.
-
-2. **Frozen Encoder `.eval()` Lock & Decoder BN Protection (`module/Metauas.py`, `train/train_meta_episodic.py`)**
-   - Fixed a critical PyTorch `.train()` bug where the frozen ImageNet `EfficientNet-B4` encoder was accidentally switched into training mode each epoch—eliminating stochastic `DropConnect (p=0.2)` noise between prompt/query views and preventing `BatchNorm2d` running-stat drift across all 96 encoder BN layers (`lock_encoder_bn=True`).
-   - Added decoder `BatchNorm2d` buffer snapshot/restore around inner-loop $\theta_1$ steps so running statistics strictly track outer parameters $\theta_0$.
-   - Added a single training-only scalar regularizer (`--feat-drop-p 0.10`) applied solely to coarse semantic alignment stages (`8×8`, `16×16`) while leaving the fine `32×32` stage untouched—matching real inter-instance normal variation (`cos ≈ 0.86–0.90`) with zero inference overhead.
-
-3. **High-Resolution Anti-Aliased Pre-Affine Data Pipeline (`dataset/coco_inpainted_dataset.py`)**
-   - Applies geometric `RandomAffine` warping at `pre_affine_size=448` (`576` for `512×512`) before anti-aliased (`antialias=True`) downsampling to the target resolution, eliminating zoom-in bilinear blur and substantially lifting pixel `P-PR` (`+5.9%` over prior baseline) and `P-PRO`.
-   - Unified clean augmentation defaults (`±30° / 20% ±180°`, `translate=0.15`, `scale=0.85~1.30`, `hflip=0.5`, `jitter=0.10`, `normal_query_weight=0.05`).
-
-4. **High-Fidelity `refine=True` Multi-Instance CYWS Synthesis & Quality Audit (`dataset/pre_process_coco.py`, `dataset/inpaint_quality.py`)**
-   - Generates ~62K multi-instance scenes (~103K variants) with cached 2-scale Big-LaMa refinement, tight `9px` dilation + `2px` protected feathering (bit-exact original background outside the mask), and automated Lab ΔE / seam / sharpness quality gating (`mean quality ≈ 98.0 / 100`).
-
-5. **Fast Evaluation & Full Official Benchmark Support (`eval/eval_mvtec.py`, `scripts/run_eval_mvtec.sh`, `eval/GoodsAD/`)**
-   - Vectorized `compute_pro_multi_image` via `np.searchsorted` (~50× faster AUPRO evaluation with identical numerical output), added native `--dataset goodsad` support with official JSON metadata, and aligned evaluation defaults with the paper's 5-seed protocol (`1,3,5,7,9`) across MVTec-AD (`256`), VisA (`512`), GoodsAD (`512`), and Real-IAD (`256 / 512`).
-
----
+- **Training (`train/train_meta_episodic.py`, `dataset/meta_episode_dataset.py`, `scripts/train_meta_4gpu.sh`)**: Unified training into a single 30-epoch (`global batch size = 128`, `AdamW lr=1e-4, wd=5e-4`, `BCELoss`) One-Prompt episodic meta-learning pipeline supporting `reptile` (default), `fomaml`, `episodic`, and `pair`, for both `256×256` and `512×512`.
+- **Model & Regularization (`module/Metauas.py`)**: Preserved the original MetaUAS architecture; locked the frozen ImageNet encoder in `.eval()` mode (`lock_encoder_bn=True`) to prevent stochastic DropConnect and BN running-stat drift during training, restored decoder BN buffers across inner-loop steps, and added optional training-only coarse alignment feature dropout (`feat_drop_p`, enabled for `metauas-256.pth`).
+- **Data Synthesis & Augmentation (`dataset/pre_process_coco.py`, `dataset/inpaint_quality.py`, `dataset/coco_inpainted_dataset.py`)**: Upgraded CYWS generation with multi-instance priority, Big-LaMa `refine=True` with protected 2px feathering, and post-inpaint quality filtering; added high-resolution pre-affine warping (`pre_affine_size=448/576`) with anti-aliased downsampling.
+- **Evaluation (`eval/eval_mvtec.py`, `eval/GoodsAD/`, `scripts/run_eval_mvtec.sh`)**: Added GoodsAD support and metadata JSONs, aligned 5-seed (`1,3,5,7,9`) evaluation across MVTec-AD / VisA / GoodsAD, and vectorized AUPRO computation.
 
 ## 🙏 Acknowledgements
 
