@@ -535,10 +535,8 @@ TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 
 ## 📝 Updates
 
-- **Training (`train/train_meta_episodic.py`, `dataset/meta_episode_dataset.py`, `scripts/train_meta_4gpu.sh`)**: Unified training into a single 30-epoch (`global batch size = 128`, `AdamW lr=1e-4, wd=5e-4`, `BCELoss`) One-Prompt episodic meta-learning pipeline supporting `reptile` (default), `fomaml`, `episodic`, and `pair`, for both `256×256` and `512×512`.
-- **Model & Regularization (`module/Metauas.py`)**: Preserved the original MetaUAS architecture; locked the frozen ImageNet encoder in `.eval()` mode (`lock_encoder_bn=True`) to prevent stochastic DropConnect and BN running-stat drift during training, restored decoder BN buffers across inner-loop steps, and added optional training-only coarse alignment feature dropout (`feat_drop_p`, enabled for `metauas-256.pth`).
-- **Data Synthesis & Augmentation (`dataset/pre_process_coco.py`, `dataset/inpaint_quality.py`, `dataset/coco_inpainted_dataset.py`)**: Upgraded CYWS generation with multi-instance priority, Big-LaMa `refine=True` with protected 2px feathering, and post-inpaint quality filtering; added high-resolution pre-affine warping (`pre_affine_size=448/576`) with anti-aliased downsampling.
-- **Evaluation (`eval/eval_mvtec.py`, `eval/GoodsAD/`, `scripts/run_eval_mvtec.sh`)**: Added GoodsAD support and metadata JSONs, aligned 5-seed (`1,3,5,7,9`) evaluation across MVTec-AD / VisA / GoodsAD, and vectorized AUPRO computation.
+- **Data Synthesis**: Upgraded CYWS data generation with multi-instance sampling, Big-LaMa `refine=True`, and quality filtering (`dataset/pre_process_coco.py`, `dataset/inpaint_quality.py`).
+- **Training**: Introduced One-Prompt episodic meta-learning (`reptile` / `fomaml`) with unified `256×256` and `512×512` training (`train/train_meta_episodic.py`, `dataset/meta_episode_dataset.py`).
 
 ## 🙏 Acknowledgements
 
