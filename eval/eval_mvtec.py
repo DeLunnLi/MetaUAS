@@ -14,10 +14,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import random
 import sys
+import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -34,6 +36,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from dataset.MvtecDataset import MvtecDataset
+from dataset.RealIADDataset import REALIAD_CLASS_NAMES, RealIADDataset
 from dataset.VisaDataset import VISA_CLASS_NAMES, VisaDataset
 from module import MetaUAS
 from utils.meta_utils import read_image_as_tensor, safely_load_state_dict
@@ -56,6 +59,7 @@ DATASET_CONFIG = {
     "mvtec": {"class_names": MVTEC_CLASS_NAMES, "dataset_cls": MvtecDataset},
     "visa": {"class_names": VISA_CLASS_NAMES, "dataset_cls": VisaDataset},
     "goodsad": {"class_names": GOODSAD_CLASS_NAMES, "dataset_cls": MvtecDataset},
+    "realiad": {"class_names": REALIAD_CLASS_NAMES, "dataset_cls": RealIADDataset},
 }
 
 
@@ -131,10 +135,22 @@ def compute_pixel_metrics(preds: np.ndarray, masks: np.ndarray) -> Tuple[float, 
     return p_roc, p_pr, float(f1s.max())
 
 
+_ZIP_CACHE: Dict[str, zipfile.ZipFile] = {}
+
+
 def load_mask(path: Optional[str], target_hw: Tuple[int, int]) -> np.ndarray:
     if path is None:
         return np.zeros(target_hw, dtype=np.uint8)
-    mask = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
+    if path.startswith("zip://"):
+        zpath, inner = path[6:].split("::", 1)
+        zf = _ZIP_CACHE.get(zpath)
+        if zf is None:
+            zf = zipfile.ZipFile(zpath, "r")
+            _ZIP_CACHE[zpath] = zf
+        arr = np.frombuffer(zf.read(inner), dtype=np.uint8)
+        mask = cv2.imdecode(arr, cv2.IMREAD_GRAYSCALE)
+    else:
+        mask = cv2.imread(path, cv2.IMREAD_GRAYSCALE)
     if mask is None:
         return np.zeros(target_hw, dtype=np.uint8)
     mask = cv2.resize(mask, (target_hw[1], target_hw[0]), interpolation=cv2.INTER_NEAREST)
@@ -184,6 +200,12 @@ def collect_metrics(
 # Mode: oneprompt
 # ---------------------------------------------------------------------------
 
+def _build_dataset(dataset_cls, dataset_path: str, class_name: str, target_size: Tuple[int, int], realiad_meta: Optional[str] = None):
+    if dataset_cls is RealIADDataset:
+        return dataset_cls(dataset_path, class_name, resize_shape=target_size, meta_json=realiad_meta)
+    return dataset_cls(dataset_path, class_name, resize_shape=target_size)
+
+
 def evaluate_class_oneprompt(
     model: torch.nn.Module,
     device: torch.device,
@@ -192,10 +214,12 @@ def evaluate_class_oneprompt(
     prompt_image: torch.Tensor,
     batch_size: int,
     target_size: Tuple[int, int],
-    dataset_cls= MvtecDataset,
+    dataset_cls=MvtecDataset,
+    realiad_meta: Optional[str] = None,
 ) -> Dict[str, float]:
-    ds = dataset_cls(dataset_path, class_name)
-    loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False, num_workers=4, collate_fn=_eval_collate_fn)
+    ds = _build_dataset(dataset_cls, dataset_path, class_name, target_size, realiad_meta=realiad_meta)
+    n_workers = 0 if (dataset_cls is RealIADDataset and getattr(ds, "_use_zip", False)) else 4
+    loader = DataLoader(dataset=ds, batch_size=batch_size, shuffle=False, num_workers=n_workers, collate_fn=_eval_collate_fn)
     prompt_4d = prompt_image.unsqueeze(0).to(device)
 
     all_scores: List[float] = []
@@ -224,21 +248,24 @@ def evaluate_class_oneprompt(
 
 
 def run_oneprompt(args, device, target_size, data_root, prompt_root, class_names, dataset_cls):
-    eval_runs: List[Tuple[str, str]] = []
-    if args.oneprompt_seeds and args.oneprompt_dir:
+    eval_runs: List[Tuple[str, str, Optional[int]]] = []
+    if args.oneprompt_seeds:
         seeds = [int(s.strip()) for s in args.oneprompt_seeds.split(",") if s.strip()]
         for s in seeds:
-            json_path = Path(args.oneprompt_dir) / f"oneprompt_seed{s}.json"
-            if json_path.is_file():
-                eval_runs.append((f"seed{s}", str(json_path)))
+            json_path = Path(args.oneprompt_dir) / f"oneprompt_seed{s}.json" if args.oneprompt_dir else None
+            if json_path is not None and json_path.is_file():
+                eval_runs.append((f"seed{s}", str(json_path), s))
+            else:
+                eval_runs.append((f"seed{s}", "", s))
     elif args.oneprompt_json:
-        eval_runs.append(("single", args.oneprompt_json))
+        eval_runs.append(("single", args.oneprompt_json, args.seed))
     else:
-        eval_runs.append(("random", ""))
+        eval_runs.append(("random", "", args.seed))
 
     all_run_results: Dict[str, Dict[str, Dict[str, float]]] = {}
+    realiad_meta = getattr(args, "realiad_meta", None)
 
-    for run_tag, json_path in eval_runs:
+    for run_tag, json_path, run_seed in eval_runs:
         model = MetaUAS("efficientnet-b4", "unet", 5, 5, 3, "sa", "cat").to(device)
         safely_load_state_dict(model, args.checkpoint, map_location=device)
 
@@ -253,12 +280,14 @@ def run_oneprompt(args, device, target_size, data_root, prompt_root, class_names
                 rel = prompt_map[cls_name]["filename"]
                 prompt_img = load_prompt_tensor(str(prompt_root / rel), target_size)
             else:
-                ds_tmp = dataset_cls(data_root, cls_name)
+                if run_seed is not None:
+                    random.seed(int(run_seed) * 1009 + sum(ord(ch) for ch in cls_name))
+                ds_tmp = _build_dataset(dataset_cls, data_root, cls_name, target_size, realiad_meta=realiad_meta)
                 prompt_img = ds_tmp.get_random_normal_image()
 
             class_metrics[cls_name] = evaluate_class_oneprompt(
                 model, device, data_root, cls_name, prompt_img,
-                args.batch_size, target_size, dataset_cls,
+                args.batch_size, target_size, dataset_cls, realiad_meta=realiad_meta,
             )
 
         mean = {k: float(np.mean([class_metrics[c][k] for c in class_names])) for k in METRIC_KEYS}
@@ -295,10 +324,11 @@ def evaluate_class_topk(
     prompt_root: Path,
     batch_size: int,
     target_size: Tuple[int, int],
-    dataset_cls= MvtecDataset,
+    dataset_cls=MvtecDataset,
     top_k: int = 1,
+    realiad_meta: Optional[str] = None,
 ) -> Dict[str, float]:
-    ds = dataset_cls(dataset_path, class_name)
+    ds = _build_dataset(dataset_cls, dataset_path, class_name, target_size, realiad_meta=realiad_meta)
 
     all_scores: List[float] = []
     all_labels: List[int] = []
@@ -354,10 +384,11 @@ def run_topk(args, device, target_size, data_root, prompt_root, class_names, dat
     safely_load_state_dict(model, args.checkpoint, map_location=device)
 
     class_metrics: Dict[str, Dict[str, float]] = {}
+    realiad_meta = getattr(args, "realiad_meta", None)
     for cls_name in class_names:
         class_metrics[cls_name] = evaluate_class_topk(
             model, device, data_root, cls_name, pairs, prompt_root,
-            args.batch_size, target_size, dataset_cls, args.top_k,
+            args.batch_size, target_size, dataset_cls, args.top_k, realiad_meta=realiad_meta,
         )
 
     mean = {k: float(np.mean([class_metrics[c][k] for c in class_names])) for k in METRIC_KEYS}
@@ -421,11 +452,13 @@ def print_plain_table(all_run_results: dict, class_names: list):
 # ---------------------------------------------------------------------------
 
 def parse_args():
-    p = argparse.ArgumentParser(description="MVTec AD / VisA / GoodsAD evaluation")
-    p.add_argument("--dataset", type=str, default="mvtec", choices=["mvtec", "visa", "goodsad"])
+    p = argparse.ArgumentParser(description="MVTec AD / VisA / GoodsAD / Real-IAD evaluation")
+    p.add_argument("--dataset", type=str, default="mvtec", choices=["mvtec", "visa", "goodsad", "realiad"])
     p.add_argument("--mode", type=str, default="oneprompt", choices=["oneprompt", "topk"])
     p.add_argument("--checkpoint", type=str, required=True, help="Model checkpoint (.pth)")
     p.add_argument("--data-root", type=str, default=None, help="Dataset root")
+    p.add_argument("--realiad-meta", type=str, default=None, help="Optional Real-IAD meta.json split file")
+    p.add_argument("--classes", type=str, default=None, help="Optional comma-separated subset of class names")
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--target-size", type=int, default=256)
     p.add_argument("--device", type=str, default="cuda:0")
@@ -455,6 +488,8 @@ def main():
     target_size = (args.target_size, args.target_size)
     ds_cfg = DATASET_CONFIG[args.dataset]
     class_names = ds_cfg["class_names"]
+    if args.classes:
+        class_names = [c.strip() for c in args.classes.split(",") if c.strip()]
     dataset_cls = ds_cfg["dataset_cls"]
 
     if args.data_root:
@@ -463,13 +498,17 @@ def main():
         data_root = str(Path.home() / "datasets/visa")
     elif args.dataset == "goodsad":
         data_root = str(Path.home() / "datasets/GoodsAD")
+    elif args.dataset == "realiad":
+        data_root = str(Path.home() / "datasets/realiad")
     else:
         data_root = str(Path.home() / "datasets/mvtec_ad")
     prompt_root = Path(args.prompt_root) if args.prompt_root else Path(data_root)
 
-    eval_subdir = {"mvtec": "MVTec-AD", "visa": "VisA-AD", "goodsad": "GoodsAD"}[args.dataset]
+    eval_subdir = {"mvtec": "MVTec-AD", "visa": "VisA-AD", "goodsad": "GoodsAD", "realiad": "Real-IAD"}[args.dataset]
     if args.oneprompt_dir is None and args.mode == "oneprompt":
-        args.oneprompt_dir = f"eval/{eval_subdir}"
+        default_dir = Path("eval") / eval_subdir
+        if default_dir.is_dir():
+            args.oneprompt_dir = str(default_dir)
     if args.topk_json is None and args.mode == "topk":
         args.topk_json = f"eval/{eval_subdir}/test-train-top10pair-eb4.json"
 

@@ -68,7 +68,7 @@ TARGET_SIZE=256 bash scripts/run_eval_mvtec.sh
 TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 ```
 
-> Adjust `CKPT`, `MVTEC_ROOT`, `VISA_ROOT`, `GOODSAD_ROOT` in `scripts/run_eval_mvtec.sh` before running.
+> Adjust `CKPT`, `MVTEC_ROOT`, `VISA_ROOT`, `GOODSAD_ROOT`, `REALIAD_ROOT` in `scripts/run_eval_mvtec.sh` before running.
 
 ## 📊 Performance & Checkpoints
 

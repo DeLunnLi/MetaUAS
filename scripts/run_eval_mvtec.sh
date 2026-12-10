@@ -12,6 +12,8 @@ fi
 MVTEC_ROOT="${MVTEC_ROOT:-~/datasets/mvtec_ad}"
 VISA_ROOT="${VISA_ROOT:-~/datasets/visa}"
 GOODSAD_ROOT="${GOODSAD_ROOT:-~/datasets/GoodsAD}"
+REALIAD_ROOT="${REALIAD_ROOT:-~/datasets/realiad}"
+REALIAD_META="${REALIAD_META:-}"
 BATCH="${BATCH:-64}"
 DEVICE="${DEVICE:-cuda:0}"
 SEEDS="${SEEDS:-1,3,5,7,9}"
@@ -96,4 +98,23 @@ if [[ -d "$GOODSAD_ROOT" ]]; then
     --device "$DEVICE" \
     --topk-json "${REPO}/eval/GoodsAD/test-train-top10pair-eb4.json" \
     --top-k 1
+fi
+
+if [[ -d "$REALIAD_ROOT" ]]; then
+  echo ""
+  echo "=== Real-IAD @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS: oneprompt, 5-seed avg) ==="
+  REALIAD_CMD=(
+    python "${REPO}/eval/eval_mvtec.py"
+    --dataset realiad --mode oneprompt
+    --checkpoint "$CKPT"
+    --data-root "$REALIAD_ROOT"
+    --target-size "$TARGET_SIZE"
+    --batch-size "$BATCH"
+    --device "$DEVICE"
+    --oneprompt-seeds "$SEEDS"
+  )
+  if [[ -n "$REALIAD_META" ]]; then
+    REALIAD_CMD+=(--realiad-meta "$REALIAD_META")
+  fi
+  "${REALIAD_CMD[@]}"
 fi
