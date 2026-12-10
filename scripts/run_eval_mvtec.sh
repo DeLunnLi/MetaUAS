@@ -2,8 +2,13 @@
 set -euo pipefail
 
 # ========= Config =========
-CKPT_256="${CKPT_256:-checkpoints/metauas-256.pth}"
-CKPT_512="${CKPT_512:-checkpoints/metauas-512.pth}"
+# Match checkpoint resolution strictly to evaluation resolution (256 or 512)
+TARGET_SIZE="${TARGET_SIZE:-256}"
+if [[ "$TARGET_SIZE" -ge 512 ]]; then
+  CKPT="${CKPT:-checkpoints/metauas-512.pth}"
+else
+  CKPT="${CKPT:-checkpoints/metauas-256.pth}"
+fi
 MVTEC_ROOT="${MVTEC_ROOT:-~/datasets/mvtec_ad}"
 VISA_ROOT="${VISA_ROOT:-~/datasets/visa}"
 GOODSAD_ROOT="${GOODSAD_ROOT:-~/datasets/GoodsAD}"
@@ -16,73 +21,77 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$SCRIPT_DIR")"
 cd "$REPO"
 
-echo "=== MVTec AD @ 256x256 (MetaUAS: oneprompt, 5-seed avg) ==="
-python "${REPO}/eval/eval_mvtec.py" \
-  --dataset mvtec --mode oneprompt \
-  --checkpoint "$CKPT_256" \
-  --data-root "$MVTEC_ROOT" \
-  --target-size 256 \
-  --batch-size "$BATCH" \
-  --device "$DEVICE" \
-  --oneprompt-dir "${REPO}/eval/MVTec-AD" \
-  --oneprompt-seeds "$SEEDS"
+if [[ -d "$MVTEC_ROOT" ]]; then
+  echo "=== MVTec AD @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS: oneprompt, 5-seed avg) ==="
+  python "${REPO}/eval/eval_mvtec.py" \
+    --dataset mvtec --mode oneprompt \
+    --checkpoint "$CKPT" \
+    --data-root "$MVTEC_ROOT" \
+    --target-size "$TARGET_SIZE" \
+    --batch-size "$BATCH" \
+    --device "$DEVICE" \
+    --oneprompt-dir "${REPO}/eval/MVTec-AD" \
+    --oneprompt-seeds "$SEEDS"
 
-echo ""
-echo "=== MVTec AD @ 256x256 (MetaUAS*: top-1 matched prompt) ==="
-python "${REPO}/eval/eval_mvtec.py" \
-  --dataset mvtec --mode topk \
-  --checkpoint "$CKPT_256" \
-  --data-root "$MVTEC_ROOT" \
-  --target-size 256 \
-  --batch-size "$BATCH" \
-  --device "$DEVICE" \
-  --topk-json "${REPO}/eval/MVTec-AD/test-train-top10pair-eb4.json" \
-  --top-k 1
+  echo ""
+  echo "=== MVTec AD @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS*: top-1 matched prompt) ==="
+  python "${REPO}/eval/eval_mvtec.py" \
+    --dataset mvtec --mode topk \
+    --checkpoint "$CKPT" \
+    --data-root "$MVTEC_ROOT" \
+    --target-size "$TARGET_SIZE" \
+    --batch-size "$BATCH" \
+    --device "$DEVICE" \
+    --topk-json "${REPO}/eval/MVTec-AD/test-train-top10pair-eb4.json" \
+    --top-k 1
+fi
 
-echo ""
-echo "=== VisA @ 512x512 (MetaUAS: oneprompt, 5-seed avg) ==="
-python "${REPO}/eval/eval_mvtec.py" \
-  --dataset visa --mode oneprompt \
-  --checkpoint "$CKPT_512" \
-  --data-root "$VISA_ROOT" \
-  --target-size 512 \
-  --batch-size "$BATCH" \
-  --device "$DEVICE" \
-  --oneprompt-dir "${REPO}/eval/VisA-AD" \
-  --oneprompt-seeds "$SEEDS"
+if [[ -d "$VISA_ROOT" ]]; then
+  echo ""
+  echo "=== VisA @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS: oneprompt, 5-seed avg) ==="
+  python "${REPO}/eval/eval_mvtec.py" \
+    --dataset visa --mode oneprompt \
+    --checkpoint "$CKPT" \
+    --data-root "$VISA_ROOT" \
+    --target-size "$TARGET_SIZE" \
+    --batch-size "$BATCH" \
+    --device "$DEVICE" \
+    --oneprompt-dir "${REPO}/eval/VisA-AD" \
+    --oneprompt-seeds "$SEEDS"
 
-echo ""
-echo "=== VisA @ 512x512 (MetaUAS*: top-1 matched prompt) ==="
-python "${REPO}/eval/eval_mvtec.py" \
-  --dataset visa --mode topk \
-  --checkpoint "$CKPT_512" \
-  --data-root "$VISA_ROOT" \
-  --target-size 512 \
-  --batch-size "$BATCH" \
-  --device "$DEVICE" \
-  --topk-json "${REPO}/eval/VisA-AD/test-train-top10pair-eb4.json" \
-  --top-k 1
+  echo ""
+  echo "=== VisA @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS*: top-1 matched prompt) ==="
+  python "${REPO}/eval/eval_mvtec.py" \
+    --dataset visa --mode topk \
+    --checkpoint "$CKPT" \
+    --data-root "$VISA_ROOT" \
+    --target-size "$TARGET_SIZE" \
+    --batch-size "$BATCH" \
+    --device "$DEVICE" \
+    --topk-json "${REPO}/eval/VisA-AD/test-train-top10pair-eb4.json" \
+    --top-k 1
+fi
 
 if [[ -d "$GOODSAD_ROOT" ]]; then
   echo ""
-  echo "=== GoodsAD @ 512x512 (MetaUAS: oneprompt, 5-seed avg) ==="
+  echo "=== GoodsAD @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS: oneprompt, 5-seed avg) ==="
   python "${REPO}/eval/eval_mvtec.py" \
     --dataset goodsad --mode oneprompt \
-    --checkpoint "$CKPT_512" \
+    --checkpoint "$CKPT" \
     --data-root "$GOODSAD_ROOT" \
-    --target-size 512 \
+    --target-size "$TARGET_SIZE" \
     --batch-size "$BATCH" \
     --device "$DEVICE" \
     --oneprompt-dir "${REPO}/eval/GoodsAD" \
     --oneprompt-seeds "$SEEDS"
 
   echo ""
-  echo "=== GoodsAD @ 512x512 (MetaUAS*: top-1 matched prompt) ==="
+  echo "=== GoodsAD @ ${TARGET_SIZE}x${TARGET_SIZE} (MetaUAS*: top-1 matched prompt) ==="
   python "${REPO}/eval/eval_mvtec.py" \
     --dataset goodsad --mode topk \
-    --checkpoint "$CKPT_512" \
+    --checkpoint "$CKPT" \
     --data-root "$GOODSAD_ROOT" \
-    --target-size 512 \
+    --target-size "$TARGET_SIZE" \
     --batch-size "$BATCH" \
     --device "$DEVICE" \
     --topk-json "${REPO}/eval/GoodsAD/test-train-top10pair-eb4.json" \

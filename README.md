@@ -61,17 +61,24 @@ mkdir -p checkpoints
 wget -P checkpoints https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-256.pth
 wget -P checkpoints https://github.com/DeLunnLi/MetaUAS/releases/download/v2.0/metauas-512.pth
 
-# Run evaluation on MVTec AD, VisA, and GoodsAD
-bash scripts/run_eval_mvtec.sh
+# Run evaluation strictly at 256x256 with metauas-256.pth
+TARGET_SIZE=256 bash scripts/run_eval_mvtec.sh
+
+# Run evaluation strictly at 512x512 with metauas-512.pth
+TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 ```
 
-> Adjust `CKPT_256`, `CKPT_512`, `MVTEC_ROOT`, `VISA_ROOT`, `GOODSAD_ROOT` in `scripts/run_eval_mvtec.sh` before running.
+> Adjust `CKPT`, `MVTEC_ROOT`, `VISA_ROOT`, `GOODSAD_ROOT` in `scripts/run_eval_mvtec.sh` before running.
 
 ## 📊 Performance & Checkpoints
 
 > Experiments run on 4× NVIDIA A100-80GB, global batch size 128, 30 epochs, AdamW `lr=1e-4`, `weight_decay=0.0005`.
 
 ### Summary
+
+> Following the official `gaobb/MetaUAS` evaluation protocol, `metauas-256.pth` is evaluated strictly at `256×256` and `metauas-512.pth` is evaluated strictly at `512×512` across all datasets (the NeurIPS'24 paper reports MVTec at `256×256` and VisA/GoodsAD at `512×512`).
+
+#### `metauas-256.pth` (256×256)
 
 <div align="center">
 
@@ -95,8 +102,8 @@ bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="4"><b>MVTec</b><br/>(256×256)</td>
-<td>MetaUAS (Paper)</td>
+<td rowspan="4"><b>MVTec-AD</b></td>
+<td>MetaUAS (Paper, 256)</td>
 <td>90.7±0.7</td><td>95.7±0.6</td><td>92.5±0.3</td><td>94.6±0.2</td><td>59.3±1.4</td><td>57.5±1.1</td><td>82.6±0.6</td>
 </tr>
 <tr>
@@ -104,7 +111,7 @@ bash scripts/run_eval_mvtec.sh
 <td><b>90.9±1.2</b></td><td><b>95.9±0.6</b></td><td><b>92.7±0.6</b></td><td><b>95.5±0.3</b></td><td><b>60.7±1.6</b></td><td><b>59.4±1.1</b></td><td><b>87.8±0.6</b></td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper)</td>
+<td>MetaUAS* (Paper, 256)</td>
 <td>94.2</td><td>97.6</td><td>93.9</td><td>95.3</td><td>63.7</td><td>61.6</td><td>83.1</td>
 </tr>
 <tr>
@@ -112,8 +119,80 @@ bash scripts/run_eval_mvtec.sh
 <td>93.2</td><td>97.0</td><td>93.7</td><td><b>96.4</b></td><td><b>64.8</b></td><td><b>62.6</b></td><td><b>90.0</b></td>
 </tr>
 <tr>
-<td rowspan="4"><b>VisA</b><br/>(512×512)</td>
-<td>MetaUAS (Paper)</td>
+<td rowspan="2"><b>VisA</b></td>
+<td><b>MetaUAS (Ours)</b></td>
+<td>77.4±1.3</td><td>81.0±1.1</td><td>79.1±0.9</td><td>95.7±0.9</td><td>43.0±0.6</td><td>45.3±0.7</td><td>80.1±1.3</td>
+</tr>
+<tr>
+<td><b>MetaUAS* (Ours)</b></td>
+<td>78.3</td><td>81.4</td><td>78.6</td><td>97.0</td><td>43.9</td><td>46.0</td><td>82.7</td>
+</tr>
+<tr>
+<td rowspan="2"><b>GoodsAD</b></td>
+<td><b>MetaUAS (Ours)</b></td>
+<td>51.8±1.2</td><td>57.1±0.6</td><td>71.3±0.0</td><td>87.0±0.6</td><td>6.3±0.3</td><td>12.1±0.4</td><td>51.1±1.6</td>
+</tr>
+<tr>
+<td><b>MetaUAS* (Ours)</b></td>
+<td>86.3</td><td>88.2</td><td>83.1</td><td>97.4</td><td>49.8</td><td>53.4</td><td>86.4</td>
+</tr>
+<tr>
+<td rowspan="2" style="border-bottom: 1px solid #fff;"><b>Real-IAD</b><br/>(30 cls)</td>
+<td>MetaUAS (Official)</td>
+<td>80.0±0.4</td><td>77.9±0.4</td><td>72.4±0.4</td><td>95.6±0.2</td><td>36.6±1.1</td><td>39.7±1.0</td><td>83.5±0.7</td>
+</tr>
+<tr>
+<td style="border-bottom: 1px solid #fff;"><b>MetaUAS (Ours)</b></td>
+<td style="border-bottom: 1px solid #fff;"><b>81.5±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>79.9±0.4</b></td><td style="border-bottom: 1px solid #fff;"><b>75.8±0.2</b></td><td style="border-bottom: 1px solid #fff;"><b>97.5±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>47.1±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>48.9±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>85.4±0.4</b></td>
+</tr>
+</tbody>
+</table>
+
+</div>
+
+#### `metauas-512.pth` (512×512)
+
+<div align="center">
+
+<table style="border-collapse: collapse; border-top: 1px solid #fff; border-bottom: 1px solid #fff;">
+<thead>
+<tr>
+<th rowspan="2">Datasets</th>
+<th rowspan="2">Methods</th>
+<th colspan="3" style="text-align: center;">Anomaly Classification</th>
+<th colspan="4" style="text-align: center;">Anomaly Segmentation</th>
+</tr>
+<tr>
+<th>I-ROC</th>
+<th>I-PR</th>
+<th>I-F1<sub>max</sub></th>
+<th>P-ROC</th>
+<th>P-PR</th>
+<th>P-F1<sub>max</sub></th>
+<th>P-PRO</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td rowspan="4"><b>MVTec-AD</b></td>
+<td>MetaUAS (Paper Table 2, 512)</td>
+<td>90.4±1.8</td><td>-</td><td>-</td><td>92.9±0.4</td><td>57.2±1.9</td><td>-</td><td>-</td>
+</tr>
+<tr>
+<td><b>MetaUAS (Ours)</b></td>
+<td>89.7±1.4</td><td>95.1±0.7</td><td>91.9±0.4</td><td><b>95.5±0.2</b></td><td><b>60.5±1.3</b></td><td>59.5±0.9</td><td>88.0±0.5</td>
+</tr>
+<tr>
+<td>MetaUAS* (Paper Table 2, 512)</td>
+<td>93.2</td><td>-</td><td>-</td><td>93.3</td><td>59.8</td><td>-</td><td>-</td>
+</tr>
+<tr>
+<td><b>MetaUAS* (Ours)</b></td>
+<td><b>93.5</b></td><td>96.9</td><td>92.9</td><td><b>96.0</b></td><td><b>65.5</b></td><td>63.3</td><td>89.9</td>
+</tr>
+<tr>
+<td rowspan="4"><b>VisA</b></td>
+<td>MetaUAS (Paper, 512)</td>
 <td>81.2±1.7</td><td>84.5±1.4</td><td>80.2±0.7</td><td>92.2±0.7</td><td>42.7±0.8</td><td>44.7±0.6</td><td>60.4±1.5</td>
 </tr>
 <tr>
@@ -121,7 +200,7 @@ bash scripts/run_eval_mvtec.sh
 <td><b>82.3±0.8</b></td><td><b>84.5±0.9</b></td><td><b>81.5±0.5</b></td><td><b>96.5±0.4</b></td><td><b>45.2±0.6</b></td><td><b>47.1±0.7</b></td><td><b>82.8±1.2</b></td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper)</td>
+<td>MetaUAS* (Paper, 512)</td>
 <td>83.4</td><td>85.7</td><td>81.3</td><td>92.0</td><td>43.9</td><td>45.6</td><td>57.3</td>
 </tr>
 <tr>
@@ -129,8 +208,8 @@ bash scripts/run_eval_mvtec.sh
 <td><b>84.1</b></td><td>85.4</td><td><b>82.3</b></td><td><b>96.7</b></td><td><b>45.9</b></td><td><b>47.6</b></td><td><b>84.5</b></td>
 </tr>
 <tr>
-<td rowspan="4"><b>GoodsAD</b><br/>(512×512)</td>
-<td>MetaUAS (Paper)</td>
+<td rowspan="4"><b>GoodsAD</b></td>
+<td>MetaUAS (Paper, 512)</td>
 <td>54.5±1.0</td><td>58.5±0.4</td><td>71.5±0.1</td><td>88.5±0.6</td><td>8.6±0.7</td><td>14.0±0.7</td><td>59.0±1.3</td>
 </tr>
 <tr>
@@ -138,7 +217,7 @@ bash scripts/run_eval_mvtec.sh
 <td>48.5±1.4</td><td>54.7±1.2</td><td>71.3±0.0</td><td>86.9±0.6</td><td>6.5±0.3</td><td>12.2±0.3</td><td>50.4±0.8</td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper)</td>
+<td>MetaUAS* (Paper, 512)</td>
 <td>90.1</td><td>91.7</td><td>85.7</td><td>97.4</td><td>53.7</td><td>55.5</td><td>70.8</td>
 </tr>
 <tr>
@@ -146,16 +225,12 @@ bash scripts/run_eval_mvtec.sh
 <td>88.8</td><td>89.8</td><td>85.6</td><td><b>97.6</b></td><td>48.8</td><td>51.9</td><td><b>87.1</b></td>
 </tr>
 <tr>
-<td rowspan="3" style="border-bottom: 1px solid #fff;"><b>Real-IAD</b><br/>(30 cls)</td>
+<td rowspan="2" style="border-bottom: 1px solid #fff;"><b>Real-IAD</b><br/>(30 cls)</td>
 <td>MetaUAS (Official)</td>
 <td>80.0±0.4</td><td>77.9±0.4</td><td>72.4±0.4</td><td>95.6±0.2</td><td>36.6±1.1</td><td>39.7±1.0</td><td>83.5±0.7</td>
 </tr>
 <tr>
-<td><b>MetaUAS (Ours, 256)</b></td>
-<td><b>81.5±0.3</b></td><td><b>79.9±0.4</b></td><td><b>75.8±0.2</b></td><td><b>97.5±0.1</b></td><td><b>47.1±0.6</b></td><td><b>48.9±0.6</b></td><td><b>85.4±0.4</b></td>
-</tr>
-<tr>
-<td style="border-bottom: 1px solid #fff;"><b>MetaUAS (Ours, 512)</b></td>
+<td style="border-bottom: 1px solid #fff;"><b>MetaUAS (Ours)</b></td>
 <td style="border-bottom: 1px solid #fff;"><b>83.2±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>82.0±0.2</b></td><td style="border-bottom: 1px solid #fff;"><b>77.0±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>97.9±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>49.6±0.9</b></td><td style="border-bottom: 1px solid #fff;"><b>50.4±0.8</b></td><td style="border-bottom: 1px solid #fff;"><b>90.0±0.4</b></td>
 </tr>
 </tbody>
@@ -165,7 +240,7 @@ bash scripts/run_eval_mvtec.sh
 
 ### Results
 
-#### MVTec-AD (256×256)
+#### MVTec-AD (`metauas-256.pth`, 256×256)
 
 <div align="center">
 
@@ -269,7 +344,7 @@ bash scripts/run_eval_mvtec.sh
 
 </div>
 
-#### VisA (512×512)
+#### VisA (`metauas-512.pth`, 512×512)
 
 <div align="center">
 
@@ -367,7 +442,7 @@ bash scripts/run_eval_mvtec.sh
 
 </div>
 
-#### GoodsAD (512×512)
+#### GoodsAD (`metauas-512.pth`, 512×512)
 
 <div align="center">
 
