@@ -76,8 +76,6 @@ TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 
 ### Summary
 
-> Following the official `gaobb/MetaUAS` evaluation protocol, `metauas-256.pth` is evaluated strictly at `256×256` and `metauas-512.pth` is evaluated strictly at `512×512` across all datasets (the NeurIPS'24 paper reports MVTec at `256×256` and VisA/GoodsAD at `512×512`).
-
 #### `metauas-256.pth` (256×256)
 
 <div align="center">
@@ -102,48 +100,36 @@ TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="4"><b>MVTec-AD</b></td>
-<td>MetaUAS (Paper, 256)</td>
-<td>90.7±0.7</td><td>95.7±0.6</td><td>92.5±0.3</td><td>94.6±0.2</td><td>59.3±1.4</td><td>57.5±1.1</td><td>82.6±0.6</td>
+<td rowspan="2">MVTec-AD</td>
+<td>MetaUAS</td>
+<td>90.9±1.2</td><td>95.9±0.6</td><td>92.7±0.6</td><td>95.5±0.3</td><td>60.7±1.6</td><td>59.4±1.1</td><td>87.8±0.6</td>
 </tr>
 <tr>
-<td><b>MetaUAS (Ours)</b></td>
-<td><b>90.9±1.2</b></td><td><b>95.9±0.6</b></td><td><b>92.7±0.6</b></td><td><b>95.5±0.3</b></td><td><b>60.7±1.6</b></td><td><b>59.4±1.1</b></td><td><b>87.8±0.6</b></td>
+<td>MetaUAS*</td>
+<td>93.2</td><td>97.0</td><td>93.7</td><td>96.4</td><td>64.8</td><td>62.6</td><td>90.0</td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper, 256)</td>
-<td>94.2</td><td>97.6</td><td>93.9</td><td>95.3</td><td>63.7</td><td>61.6</td><td>83.1</td>
-</tr>
-<tr>
-<td><b>MetaUAS* (Ours)</b></td>
-<td>93.2</td><td>97.0</td><td>93.7</td><td><b>96.4</b></td><td><b>64.8</b></td><td><b>62.6</b></td><td><b>90.0</b></td>
-</tr>
-<tr>
-<td rowspan="2"><b>VisA</b></td>
-<td><b>MetaUAS (Ours)</b></td>
+<td rowspan="2">VisA</td>
+<td>MetaUAS</td>
 <td>77.4±1.3</td><td>81.0±1.1</td><td>79.1±0.9</td><td>95.7±0.9</td><td>43.0±0.6</td><td>45.3±0.7</td><td>80.1±1.3</td>
 </tr>
 <tr>
-<td><b>MetaUAS* (Ours)</b></td>
+<td>MetaUAS*</td>
 <td>78.3</td><td>81.4</td><td>78.6</td><td>97.0</td><td>43.9</td><td>46.0</td><td>82.7</td>
 </tr>
 <tr>
-<td rowspan="2"><b>GoodsAD</b></td>
-<td><b>MetaUAS (Ours)</b></td>
+<td rowspan="2">GoodsAD</td>
+<td>MetaUAS</td>
 <td>51.8±1.2</td><td>57.1±0.6</td><td>71.3±0.0</td><td>87.0±0.6</td><td>6.3±0.3</td><td>12.1±0.4</td><td>51.1±1.6</td>
 </tr>
 <tr>
-<td><b>MetaUAS* (Ours)</b></td>
+<td>MetaUAS*</td>
 <td>86.3</td><td>88.2</td><td>83.1</td><td>97.4</td><td>49.8</td><td>53.4</td><td>86.4</td>
 </tr>
 <tr>
-<td rowspan="2" style="border-bottom: 1px solid #fff;"><b>Real-IAD</b><br/>(30 cls)</td>
-<td>MetaUAS (Official)</td>
-<td>80.0±0.4</td><td>77.9±0.4</td><td>72.4±0.4</td><td>95.6±0.2</td><td>36.6±1.1</td><td>39.7±1.0</td><td>83.5±0.7</td>
-</tr>
-<tr>
-<td style="border-bottom: 1px solid #fff;"><b>MetaUAS (Ours)</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>81.5±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>79.9±0.4</b></td><td style="border-bottom: 1px solid #fff;"><b>75.8±0.2</b></td><td style="border-bottom: 1px solid #fff;"><b>97.5±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>47.1±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>48.9±0.6</b></td><td style="border-bottom: 1px solid #fff;"><b>85.4±0.4</b></td>
+<td style="border-bottom: 1px solid #fff;">Real-IAD (30 cls)</td>
+<td style="border-bottom: 1px solid #fff;">MetaUAS</td>
+<td style="border-bottom: 1px solid #fff;">81.5±0.3</td><td style="border-bottom: 1px solid #fff;">79.9±0.4</td><td style="border-bottom: 1px solid #fff;">75.8±0.2</td><td style="border-bottom: 1px solid #fff;">97.5±0.1</td><td style="border-bottom: 1px solid #fff;">47.1±0.6</td><td style="border-bottom: 1px solid #fff;">48.9±0.6</td><td style="border-bottom: 1px solid #fff;">85.4±0.4</td>
 </tr>
 </tbody>
 </table>
@@ -174,64 +160,36 @@ TARGET_SIZE=512 bash scripts/run_eval_mvtec.sh
 </thead>
 <tbody>
 <tr>
-<td rowspan="4"><b>MVTec-AD</b></td>
-<td>MetaUAS (Paper Table 2, 512)</td>
-<td>90.4±1.8</td><td>-</td><td>-</td><td>92.9±0.4</td><td>57.2±1.9</td><td>-</td><td>-</td>
+<td rowspan="2">MVTec-AD</td>
+<td>MetaUAS</td>
+<td>89.7±1.4</td><td>95.1±0.7</td><td>91.9±0.4</td><td>95.5±0.2</td><td>60.5±1.3</td><td>59.5±0.9</td><td>88.0±0.5</td>
 </tr>
 <tr>
-<td><b>MetaUAS (Ours)</b></td>
-<td>89.7±1.4</td><td>95.1±0.7</td><td>91.9±0.4</td><td><b>95.5±0.2</b></td><td><b>60.5±1.3</b></td><td>59.5±0.9</td><td>88.0±0.5</td>
+<td>MetaUAS*</td>
+<td>93.5</td><td>96.9</td><td>92.9</td><td>96.0</td><td>65.5</td><td>63.3</td><td>89.9</td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper Table 2, 512)</td>
-<td>93.2</td><td>-</td><td>-</td><td>93.3</td><td>59.8</td><td>-</td><td>-</td>
+<td rowspan="2">VisA</td>
+<td>MetaUAS</td>
+<td>82.3±0.8</td><td>84.5±0.9</td><td>81.5±0.5</td><td>96.5±0.4</td><td>45.2±0.6</td><td>47.1±0.7</td><td>82.8±1.2</td>
 </tr>
 <tr>
-<td><b>MetaUAS* (Ours)</b></td>
-<td><b>93.5</b></td><td>96.9</td><td>92.9</td><td><b>96.0</b></td><td><b>65.5</b></td><td>63.3</td><td>89.9</td>
+<td>MetaUAS*</td>
+<td>84.1</td><td>85.4</td><td>82.3</td><td>96.7</td><td>45.9</td><td>47.6</td><td>84.5</td>
 </tr>
 <tr>
-<td rowspan="4"><b>VisA</b></td>
-<td>MetaUAS (Paper, 512)</td>
-<td>81.2±1.7</td><td>84.5±1.4</td><td>80.2±0.7</td><td>92.2±0.7</td><td>42.7±0.8</td><td>44.7±0.6</td><td>60.4±1.5</td>
-</tr>
-<tr>
-<td><b>MetaUAS (Ours)</b></td>
-<td><b>82.3±0.8</b></td><td><b>84.5±0.9</b></td><td><b>81.5±0.5</b></td><td><b>96.5±0.4</b></td><td><b>45.2±0.6</b></td><td><b>47.1±0.7</b></td><td><b>82.8±1.2</b></td>
-</tr>
-<tr>
-<td>MetaUAS* (Paper, 512)</td>
-<td>83.4</td><td>85.7</td><td>81.3</td><td>92.0</td><td>43.9</td><td>45.6</td><td>57.3</td>
-</tr>
-<tr>
-<td><b>MetaUAS* (Ours)</b></td>
-<td><b>84.1</b></td><td>85.4</td><td><b>82.3</b></td><td><b>96.7</b></td><td><b>45.9</b></td><td><b>47.6</b></td><td><b>84.5</b></td>
-</tr>
-<tr>
-<td rowspan="4"><b>GoodsAD</b></td>
-<td>MetaUAS (Paper, 512)</td>
-<td>54.5±1.0</td><td>58.5±0.4</td><td>71.5±0.1</td><td>88.5±0.6</td><td>8.6±0.7</td><td>14.0±0.7</td><td>59.0±1.3</td>
-</tr>
-<tr>
-<td><b>MetaUAS (Ours)</b></td>
+<td rowspan="2">GoodsAD</td>
+<td>MetaUAS</td>
 <td>48.5±1.4</td><td>54.7±1.2</td><td>71.3±0.0</td><td>86.9±0.6</td><td>6.5±0.3</td><td>12.2±0.3</td><td>50.4±0.8</td>
 </tr>
 <tr>
-<td>MetaUAS* (Paper, 512)</td>
-<td>90.1</td><td>91.7</td><td>85.7</td><td>97.4</td><td>53.7</td><td>55.5</td><td>70.8</td>
+<td>MetaUAS*</td>
+<td>88.8</td><td>89.8</td><td>85.6</td><td>97.6</td><td>48.8</td><td>51.9</td><td>87.1</td>
 </tr>
 <tr>
-<td><b>MetaUAS* (Ours)</b></td>
-<td>88.8</td><td>89.8</td><td>85.6</td><td><b>97.6</b></td><td>48.8</td><td>51.9</td><td><b>87.1</b></td>
-</tr>
-<tr>
-<td rowspan="2" style="border-bottom: 1px solid #fff;"><b>Real-IAD</b><br/>(30 cls)</td>
-<td>MetaUAS (Official)</td>
-<td>80.0±0.4</td><td>77.9±0.4</td><td>72.4±0.4</td><td>95.6±0.2</td><td>36.6±1.1</td><td>39.7±1.0</td><td>83.5±0.7</td>
-</tr>
-<tr>
-<td style="border-bottom: 1px solid #fff;"><b>MetaUAS (Ours)</b></td>
-<td style="border-bottom: 1px solid #fff;"><b>83.2±0.3</b></td><td style="border-bottom: 1px solid #fff;"><b>82.0±0.2</b></td><td style="border-bottom: 1px solid #fff;"><b>77.0±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>97.9±0.1</b></td><td style="border-bottom: 1px solid #fff;"><b>49.6±0.9</b></td><td style="border-bottom: 1px solid #fff;"><b>50.4±0.8</b></td><td style="border-bottom: 1px solid #fff;"><b>90.0±0.4</b></td>
+<td style="border-bottom: 1px solid #fff;">Real-IAD (30 cls)</td>
+<td style="border-bottom: 1px solid #fff;">MetaUAS</td>
+<td style="border-bottom: 1px solid #fff;">83.2±0.3</td><td style="border-bottom: 1px solid #fff;">82.0±0.2</td><td style="border-bottom: 1px solid #fff;">77.0±0.1</td><td style="border-bottom: 1px solid #fff;">97.9±0.1</td><td style="border-bottom: 1px solid #fff;">49.6±0.9</td><td style="border-bottom: 1px solid #fff;">50.4±0.8</td><td style="border-bottom: 1px solid #fff;">90.0±0.4</td>
 </tr>
 </tbody>
 </table>
